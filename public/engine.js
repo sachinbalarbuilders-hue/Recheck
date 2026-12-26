@@ -74,6 +74,9 @@ const TERAFONT_CHANDAN_MAP = {
   "d": "મ્",
   "e": "ભ્",
   "g": "ન્",
+  "r": "ચ્",
+  "t": "ત્",
+  "u": "ગ્",
   "x": "શ્",
   "\u009D": "થ્",
   "\u00BE": "ન્",
@@ -119,7 +122,6 @@ const TERAFONT_CHANDAN_MAP = {
   "i": "ટ",
   "j": "ઠ",
   "n": "દ્ય",
-  "r": "ર",
   "w": "દ",
   "y": "શ",
   "z": "શ્ર",
@@ -178,7 +180,6 @@ const TERAFONT_CHANDAN_MAP = {
   "\u00C5": "\uE103", // reph + anusvara
 
   // Conjuncts & precomposed forms
-  "t": "્ત",
   "\u00C0": "્ત",
   "~": "રૂ",
   "\u00AD": "રુ",
@@ -240,6 +241,7 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
     .replace(/અા/g, "આ")
     .replace(/આે/g, "ઓ")
     .replace(/આૈ/g, "ઔ")
+    .replace(/ઓૈ/g, "ઔ")
     .replace(/અે/g, "એ")
     .replace(/અૈ/g, "ઐ")
     .replace(/અો/g, "ઓ")
@@ -271,6 +273,13 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
       .replace(/(?<=[\u0AE6-\u0AEF][.,]?)[ર]/g, "૨")
       .replace(/[ર](?=[.,]?[\u0AE6-\u0AEF])/g, "૨");
   }
+  out = out
+    .replace(/(ઉ\.આ\.વ\.\s*)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
+    .replace(/([\u0AE6-\u0AEF]\/)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
+    .replace(/(^|[.\n]\s*)ર\.(?=\s)/g, "$1૨.")
+    .replace(/(^|[.\n]\s*)પ\.(?=\s)/g, "$1૫.")
+    .replace(/([-\u2013])ર(?=\s|$|[.,)])/g, "$1૨")
+    .replace(/([-\u2013])પ(?=\s|$|[.,)])/g, "$1૫");
 
   // Collapse visual double single-quote '' into "
   out = out.replace(/''/g, '"');
@@ -727,6 +736,32 @@ export function analyzeFontHealth(filename, fileType, totalPages, rawText, fonts
   };
 }
 
+function isFontBucketTerafont(bucketText) {
+  const compact = bucketText.replace(/\s+/g, "");
+  if (!compact || compact.length < 3) return false;
+  if (/^[0-9.,:/\-()₹$%\s]+$/.test(bucketText)) return false;
+
+  const gujCount = (compact.match(/[\u0A80-\u0AFF]/g) || []).length;
+  if (gujCount / compact.length >= 0.08) return false;
+
+  const tokens = bucketText.trim().split(/\s+/).filter(Boolean);
+  let gibberish = 0;
+  let checked = 0;
+  for (const rawTok of tokens.slice(0, 600)) {
+    const t = rawTok.replace(/^[().,:;]+|[().,:;]+$/g, "");
+    if (!t || /^[0-9.,:/\-]+$/.test(t)) continue;
+    if (/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(t)) continue;
+    checked++;
+    const hasTerafontPattern =
+      /[A-Za-z][\[\]{}\\^~`]|[0-9][A-Za-z]|[A-Za-z][0-9]/.test(rawTok) ||
+      /[a-z][A-Z]/.test(t) ||
+      (t.length >= 3 && !/[aeiouyAEIOUY]/.test(t) && !/^(PAN|NO|RS|SQ|FT|MT|NOC|TDS|BU|NA|TP|FP|GST|FSI|UPI|UTR|RTGS|NEFT)$/i.test(t));
+    if (hasTerafontPattern) gibberish++;
+  }
+  if (checked === 0) return false;
+  return gibberish / checked >= 0.30;
+}
+
 /**
  * Extract structured paragraph blocks from a PDF using PDF.js.
  */
@@ -747,6 +782,7 @@ export async function extractPdfBlocks(
   const totalPages = pdfDoc.numPages;
   const rawPages = [];
   const allRawParts = [];
+  const fontBuckets = new Map();
 
   for (let pageNo = 1; pageNo <= totalPages; pageNo++) {
     const page = await pdfDoc.getPage(pageNo);
@@ -760,18 +796,23 @@ export async function extractPdfBlocks(
       }
     }
 
-    // Collect text spans with normalized top-down Y coordinates
+    // Collect text spans with normalized top-down Y coordinates and fontName IDs
     const spans = [];
     for (const item of tc.items || []) {
       if (!item || typeof item.str !== "string") continue;
       const text = item.str;
       if (!text.trim() && !item.hasEOL) continue;
+      const fontId = item.fontName || "";
+      if (fontId && text.trim()) {
+        fontBuckets.set(fontId, (fontBuckets.get(fontId) || "") + " " + text);
+      }
       const tr = item.transform || [1, 0, 0, 11, 0, 0];
       const fontSize = Math.abs(tr[3]) || item.height || 11;
       const x = tr[4] || 0;
       const topY = pHeight - (tr[5] || 0) - fontSize;
       spans.push({
         str: text,
+        fontId,
         x,
         width: item.width || 0,
         topY,
@@ -781,13 +822,13 @@ export async function extractPdfBlocks(
       });
     }
 
-    // Sort spans top-to-bottom (3pt band), left-to-right
+    // Sort spans top-to-bottom (3.5pt band), left-to-right
     spans.sort((a, b) => {
       if (Math.abs(a.topY - b.topY) <= 3.5) return a.x - b.x;
       return a.topY - b.topY;
     });
 
-    // Group spans into visual lines
+    // Group spans into visual lines, preserving per-font segments
     const lines = [];
     for (const sp of spans) {
       if (!sp.str.trim()) continue;
@@ -798,12 +839,20 @@ export async function extractPdfBlocks(
           gap > Math.max(2.2, curLine.fontSize * 0.2) &&
           !curLine.text.endsWith(" ") &&
           !sp.str.startsWith(" ");
-        curLine.text += (needSpace ? " " : "") + sp.str;
+        const prefix = needSpace ? " " : "";
+        curLine.text += prefix + sp.str;
+        const lastSeg = curLine.segments[curLine.segments.length - 1];
+        if (lastSeg && lastSeg.fontId === sp.fontId) {
+          lastSeg.text += prefix + sp.str;
+        } else {
+          curLine.segments.push({ fontId: sp.fontId, text: prefix + sp.str });
+        }
         curLine.endX = Math.max(curLine.endX, sp.x + sp.width);
         curLine.bottomY = Math.max(curLine.bottomY, sp.bottomY);
       } else {
         lines.push({
           text: sp.str,
+          segments: [{ fontId: sp.fontId, text: sp.str }],
           x0: sp.x,
           endX: sp.x + sp.width,
           topY: sp.topY,
@@ -831,6 +880,7 @@ export async function extractPdfBlocks(
           shouldMergeContinuation(prevBlk.text, cleanLine)
         ) {
           prevBlk.text = normalizeText(`${prevBlk.text} ${cleanLine}`);
+          prevBlk.segments.push({ fontId: "__SPACE__", text: " " }, ...ln.segments);
           prevBlk.y1 = Math.max(prevBlk.y1, ln.bottomY);
           continue;
         }
@@ -839,6 +889,7 @@ export async function extractPdfBlocks(
       pageItems.push({
         page: pageNo,
         text: cleanLine,
+        segments: ln.segments,
         x0: ln.x0,
         y0: ln.topY,
         y1: ln.bottomY,
@@ -870,7 +921,7 @@ export async function extractPdfBlocks(
   const repeatThreshold = totalPages >= 3 ? Math.max(3, Math.floor(totalPages * 0.35)) : 9999;
   const preFontReport = analyzeFontHealth(filename, "pdf", totalPages, allRawParts.join("\n"), fonts);
 
-  // Detect if PDF uses Terafont Chandan / Varun (by font name or legacy Terafont detection)
+  // Classify each PDF font bucket cleanly (separates TERAFONT-VARUN from Calibri/Arishnaweb)
   const lowerFonts = Array.from(fonts).join(" ").toLowerCase();
   const hasTerafontName =
     lowerFonts.includes("terafont") || lowerFonts.includes("chandan") || lowerFonts.includes("varun");
@@ -879,7 +930,15 @@ export async function extractPdfBlocks(
     terafontMode === "force" ||
     (terafontMode === "auto" && (hasTerafontName || preFontReport.status === "legacy_font_suspected"));
 
-  const convertAllNonGuj = hasTerafontName && !/arial|times|calibri|helvetica/i.test(lowerFonts);
+  const terafontFontIds = new Set();
+  if (shouldConvertTerafont) {
+    for (const [fId, bText] of fontBuckets.entries()) {
+      if (terafontMode === "force" || isFontBucketTerafont(bText)) {
+        terafontFontIds.add(fId);
+      }
+    }
+  }
+  const convertAllNonGuj = hasTerafontName && !/arial|times|calibri|helvetica|arishna/i.test(lowerFonts);
 
   const filtered = [];
   const convertedParts = [];
@@ -892,9 +951,22 @@ export async function extractPdfBlocks(
           continue;
         }
       }
-      const finalText = shouldConvertTerafont
-        ? normalizeText(convertMixedLineFromTerafont(item.text, convertAllNonGuj, terafontVariant))
-        : item.text;
+      let finalText = item.text;
+      if (shouldConvertTerafont) {
+        if (terafontFontIds.size > 0) {
+          finalText = normalizeText(
+            item.segments
+              .map((seg) =>
+                terafontFontIds.has(seg.fontId)
+                  ? convertTerafontToUnicode(seg.text, terafontVariant)
+                  : seg.text
+              )
+              .join("")
+          );
+        } else {
+          finalText = normalizeText(convertMixedLineFromTerafont(item.text, convertAllNonGuj, terafontVariant));
+        }
+      }
       convertedParts.push(finalText);
       filtered.push({ ...item, text: finalText });
     }

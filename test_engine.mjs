@@ -107,6 +107,7 @@ assert.equal(convertTerafontChandanToUnicode("1F[+O/"), "ક્ષેત્ર�
 assert.equal(convertTerafontChandanToUnicode("eF dF bF QF"), "ભ મ ખ ષ");
 assert.equal(convertTerafontChandanToUnicode("!`_#$&*()"), "૧૨૦૩૪૬૭૮૯");
 assert.equal(convertTerafontChandanToUnicode("5_4$($  %,M8  WZFJTL  VÁnMlUS"), "૫૦,૪૮૪  પ્લોટ  ધરાવતી  ઔદ્યોગિક");
+assert.equal(convertTerafontChandanToUnicode("tIFZ[  JrR[  HuIFDF\\  8=:84"), "ત્યારે  વચ્ચે  જગ્યામાં  ટ્રસ્ટ,");
 assert.equal(convertTerafontChandanToUnicode('lS SM S[ S{ S] S} S\' S" S='), "કિ કો કે કૈ કુ કૂ કૃ ર્ક ક્ર");
 assert.equal(convertTerafontToUnicode("\u00C0 \u00C9", "varun"), "ત્ય ક્ત");
 

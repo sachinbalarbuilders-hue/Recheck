@@ -298,6 +298,12 @@ function renderReport(data) {
     )
     .join("");
 
+  if (mInfo.status !== "unicode_ok" || dInfo.status !== "unicode_ok") {
+    showError(
+      "Warning: One or both PDFs do not contain clean Unicode text (legacy Gujarati font, scanned image, or Print-to-PDF encoding). Comparison output below may show garbled characters."
+    );
+  }
+
   const s = data.summary;
   scorecardGrid.innerHTML = `
     <span class="summary-item ${s.high_risk_count > 0 ? "summary-alert" : "summary-ok"}">

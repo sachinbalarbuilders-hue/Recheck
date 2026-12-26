@@ -271,15 +271,49 @@ function normalizeHeaderFooterSig(text) {
   return normalizeForMatch(text).replace(/[0-9\u0AE6-\u0AEF]+/g, "#");
 }
 
+export function extractPdfBaseFonts(arrayBuffer) {
+  const bytes = new Uint8Array(arrayBuffer);
+  // Decode up to first 2 MB + last 512 KB as Latin-1 to read PDF font dictionaries cleanly
+  const decoder = new TextDecoder("latin1");
+  const head = decoder.decode(bytes.subarray(0, Math.min(bytes.length, 2 * 1024 * 1024)));
+  const tail =
+    bytes.length > 2 * 1024 * 1024
+      ? decoder.decode(bytes.subarray(Math.max(0, bytes.length - 512 * 1024)))
+      : "";
+  const combined = head + "\n" + tail;
+  const found = new Set();
+  const re = /\/BaseFont\s*\/([^\s\/\[\]<>()]+)/g;
+  let m;
+  while ((m = re.exec(combined)) !== null) {
+    // Strip subset prefix like "BAAAAA+Shruti" -> "Shruti"
+    const rawName = m[1].replace(/^[A-Z]{6}\+/, "");
+    if (rawName) found.add(rawName);
+  }
+  return found;
+}
+
 export function analyzeFontHealth(filename, fileType, totalPages, rawText, fontsSet) {
   let gujChars = 0;
   let asciiAlpha = 0;
   let digitChars = 0;
+  let corruptChars = 0;
+  let latinExtChars = 0;
+
   for (const ch of rawText) {
     const code = ch.charCodeAt(0);
     if (code >= 0x0a80 && code <= 0x0aff) gujChars++;
     else if ((code >= 65 && code <= 90) || (code >= 97 && code <= 122)) asciiAlpha++;
     else if (code >= 48 && code <= 57) digitChars++;
+    else if (
+      code === 0xfffd ||
+      (code >= 0xe000 && code <= 0xf8ff) ||
+      (code >= 0x0000 && code <= 0x0008) ||
+      (code >= 0x000e && code <= 0x001f)
+    ) {
+      corruptChars++;
+    } else if (code >= 0x00c0 && code <= 0x024f) {
+      latinExtChars++;
+    }
   }
   const totalChars = rawText.replace(/\s+/g, "").length;
   const fonts = Array.from(fontsSet).sort();
@@ -299,6 +333,28 @@ export function analyzeFontHealth(filename, fileType, totalPages, rawText, fonts
     };
   }
 
+  const lowerFonts = fonts.join(" ").toLowerCase();
+  const hasLegacyMarker = LEGACY_FONT_MARKERS.some((m) => lowerFonts.includes(m));
+  const hasUnicodeGujMarker = UNICODE_GUJ_FONT_MARKERS.some((m) => lowerFonts.includes(m));
+  const fontHint = fonts.length ? ` Detected fonts: ${fonts.slice(0, 6).join(", ")}.` : "";
+
+  if (corruptChars >= 5 || (totalChars > 0 && corruptChars / totalChars > 0.015)) {
+    return {
+      filename,
+      file_type: "pdf",
+      total_pages: totalPages,
+      total_chars: totalChars,
+      gujarati_chars: gujChars,
+      ascii_alpha_chars: asciiAlpha,
+      digit_chars: digitChars,
+      fonts,
+      status: "legacy_font_suspected",
+      message:
+        "Broken PDF text encoding detected (unmapped glyphs / Print-to-PDF output). Export directly from Word using 'Save As -> PDF' with Unicode Gujarati (Shruti / Nirmala UI) instead of Print-to-PDF." +
+        fontHint,
+    };
+  }
+
   if (totalChars < 40 && totalPages >= 1) {
     return {
       filename,
@@ -315,14 +371,30 @@ export function analyzeFontHealth(filename, fileType, totalPages, rawText, fonts
     };
   }
 
-  const lowerFonts = fonts.join(" ").toLowerCase();
-  const hasLegacyMarker = LEGACY_FONT_MARKERS.some((m) => lowerFonts.includes(m));
-  const hasUnicodeGujMarker = UNICODE_GUJ_FONT_MARKERS.some((m) => lowerFonts.includes(m));
-  const weirdSymbolHits = (rawText.match(/[A-Za-z][\[\]{}^~`|\\<>][A-Za-z]/g) || []).length;
+  // Analyze ASCII/Latin-Extended tokens when zero Gujarati Unicode characters were extracted
+  let gibberishScore = 0;
+  let checkedWords = 0;
+  if (gujChars < 20) {
+    const words = rawText.split(/\s+/).filter(Boolean).slice(0, 600);
+    for (const w of words) {
+      if (w.length < 2) continue;
+      checkedWords++;
+      const hasDigitMix = /[A-Za-z][0-9]|[0-9][A-Za-z]/.test(w) && !/^\d+(?:st|nd|rd|th|rs|km|m|ft)$/i.test(w);
+      const hasSymbolMix = /[A-Za-z0-9][\[\]{}^~`|\\<>@#$%_+=*][A-Za-z0-9]|[\[\]{}^~`|\\<>]/.test(w);
+      const alphaOnly = w.replace(/[^A-Za-z]/g, "");
+      const weirdCaps = alphaOnly.length >= 3 && /[a-z][A-Z]/.test(alphaOnly);
+      const noVowel = alphaOnly.length >= 4 && !/[aeiouyAEIOUY]/.test(alphaOnly);
+      if (hasDigitMix || hasSymbolMix || weirdCaps || noVowel) {
+        gibberishScore++;
+      }
+    }
+  }
+  const gibberishRatio = checkedWords > 0 ? gibberishScore / checkedWords : 0;
 
   if (
     (hasLegacyMarker && gujChars < 30) ||
-    (!hasUnicodeGujMarker && gujChars === 0 && weirdSymbolHits >= 10)
+    (gujChars < 20 && latinExtChars >= 8) ||
+    (!hasUnicodeGujMarker && gujChars === 0 && (gibberishScore >= 8 || gibberishRatio >= 0.12))
   ) {
     return {
       filename,
@@ -335,7 +407,8 @@ export function analyzeFontHealth(filename, fileType, totalPages, rawText, fonts
       fonts,
       status: "legacy_font_suspected",
       message:
-        "Legacy non-Unicode Gujarati font detected (e.g., LMG / Terafont / Gopika / Shree-Guj). Text may extract as garbled ASCII unless converted to Unicode.",
+        "Legacy non-Unicode Gujarati font or broken encoding detected (e.g., LMG / Terafont / Gopika / Shree-Guj / Print-to-PDF). Raw text looks garbled, so comparison results are unreliable unless the PDF is saved with Unicode Gujarati." +
+        fontHint,
     };
   }
 
@@ -364,7 +437,7 @@ export async function extractPdfBlocks(arrayBuffer, filename, pdfjsLib, stripHea
   });
   const pdfDoc = await loadingTask.promise;
   const totalPages = pdfDoc.numPages;
-  const fonts = new Set();
+  const fonts = extractPdfBaseFonts(arrayBuffer);
   const rawPages = [];
   const allRawParts = [];
 

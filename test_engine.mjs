@@ -13,7 +13,7 @@ const JSZipModule = await import(
 );
 const JSZip = JSZipModule.default || globalThis.JSZip;
 
-const { compareDocuments, extractDocxBlocks } = await import("./public/engine.js");
+const { compareDocuments, extractDocxBlocks, analyzeFontHealth } = await import("./public/engine.js");
 const libs = { pdfjsLib, JSZip };
 
 async function makeDocxBuffer(pagesParas, includeRenderedBreaks = false) {
@@ -77,5 +77,25 @@ if (fs.existsSync("Sample_Gujarati_Sale_Deed_10Pages.docx")) {
   assert.equal(res.blocks[0].page_label, "1");
   assert.equal(res.blocks[res.blocks.length - 1].page_label, "10");
 }
+
+// 3. Test legacy font & garbled Gujarati PDF detection (e.g. LMG-Arun / Terafont / Print-to-PDF)
+const lmgText = "v[S[Z k[Z 5F8F J0F 5lZ0FF lDS 3Z6Z GF8 A[RF SZO GFD v[S[Z k[Z 5F8F";
+const lmgReport = analyzeFontHealth("advocate.pdf", "pdf", 5, lmgText, new Set(["LMG-Arun"]));
+assert.equal(lmgReport.status, "legacy_font_suspected");
+
+const obfuscatedFontReport = analyzeFontHealth("print_to_pdf.pdf", "pdf", 5, lmgText, new Set(["TT0"]));
+assert.equal(obfuscatedFontReport.status, "legacy_font_suspected");
+
+const puaReport = analyzeFontHealth("broken_cmap.pdf", "pdf", 3, "\uE001\uE002\uE003\uE004\uE005\uE006 test", new Set(["F1"]));
+assert.equal(puaReport.status, "legacy_font_suspected");
+
+const normalEngReport = analyzeFontHealth(
+  "english_deed.pdf",
+  "pdf",
+  3,
+  "This Sale Deed is executed on this twenty sixth day of December between the Vendor and the Purchaser for the residential property.",
+  new Set(["Calibri"])
+);
+assert.equal(normalEngReport.status, "unicode_ok");
 
 console.log("ALL PURE-BROWSER ENGINE TESTS PASSED!");

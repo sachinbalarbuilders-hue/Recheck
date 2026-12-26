@@ -9,7 +9,7 @@ const GUJ_DIGIT_MAP = {
 };
 
 const LEGACY_FONT_MARKERS = [
-  "lmg", "terafont", "chandan", "gopika", "shree", "harikrishna", "kruti",
+  "lmg", "terafont", "chandan", "varun", "gopika", "shree", "harikrishna", "kruti",
   "avantika", "bharati", "bharti", "chanakya", "saral", "sulekh",
   "nilkanth", "radha", "akshar",
 ];
@@ -208,12 +208,22 @@ const TERAFONT_CHANDAN_MAP = {
 };
 
 /**
- * Convert legacy Terafont Chandan ASCII/Windows-1252 text to Unicode Gujarati.
+ * Convert legacy Terafont (Chandan / Varun) ASCII/Windows-1252 text to Unicode Gujarati.
  */
-export function convertTerafontChandanToUnicode(text) {
+export function convertTerafontToUnicode(text, variant = "chandan") {
   if (!text) return "";
   let out = "";
   for (const ch of text) {
+    if (variant === "varun") {
+      if (ch === "\u00C0") {
+        out += "ત્ય";
+        continue;
+      }
+      if (ch === "\u00C9") {
+        out += "ક્ત";
+        continue;
+      }
+    }
     out += Object.prototype.hasOwnProperty.call(TERAFONT_CHANDAN_MAP, ch)
       ? TERAFONT_CHANDAN_MAP[ch]
       : ch;
@@ -253,6 +263,10 @@ export function convertTerafontChandanToUnicode(text) {
   return out.normalize("NFC");
 }
 
+export function convertTerafontChandanToUnicode(text) {
+  return convertTerafontToUnicode(text, "chandan");
+}
+
 function isLikelyTerafontToken(token) {
   if (!token || /[\u0A80-\u0AFF]/.test(token)) return false;
   // Pure clean English words (all lowercase/TitleCase with vowels and no weird symbols/digits inside)
@@ -265,17 +279,17 @@ function isLikelyTerafontToken(token) {
   return /[A-Za-z\[\]{}\\^~`_!@#$%&*()+|,./?<>]/.test(token);
 }
 
-function convertMixedLineFromTerafont(line, convertAllNonGuj) {
+function convertMixedLineFromTerafont(line, convertAllNonGuj, variant = "chandan") {
   if (!line) return "";
   if (convertAllNonGuj) {
     // Convert contiguous non-Gujarati chunks so existing Unicode Gujarati stays untouched
-    return line.replace(/[^\u0A80-\u0AFF]+/g, (chunk) => convertTerafontChandanToUnicode(chunk));
+    return line.replace(/[^\u0A80-\u0AFF]+/g, (chunk) => convertTerafontToUnicode(chunk, variant));
   }
   return line
     .split(/(\s+)/)
     .map((part) => {
       if (!part || /^\s+$/.test(part) || /[\u0A80-\u0AFF]/.test(part)) return part;
-      return isLikelyTerafontToken(part) ? convertTerafontChandanToUnicode(part) : part;
+      return isLikelyTerafontToken(part) ? convertTerafontToUnicode(part, variant) : part;
     })
     .join("");
 }
@@ -835,9 +849,11 @@ export async function extractPdfBlocks(
   const repeatThreshold = totalPages >= 3 ? Math.max(3, Math.floor(totalPages * 0.35)) : 9999;
   const preFontReport = analyzeFontHealth(filename, "pdf", totalPages, allRawParts.join("\n"), fonts);
 
-  // Detect if PDF uses Terafont Chandan (by font name or legacy Terafont detection)
+  // Detect if PDF uses Terafont Chandan / Varun (by font name or legacy Terafont detection)
   const lowerFonts = Array.from(fonts).join(" ").toLowerCase();
-  const hasTerafontName = lowerFonts.includes("terafont") || lowerFonts.includes("chandan");
+  const hasTerafontName =
+    lowerFonts.includes("terafont") || lowerFonts.includes("chandan") || lowerFonts.includes("varun");
+  const terafontVariant = lowerFonts.includes("varun") && !lowerFonts.includes("chandan") ? "varun" : "chandan";
   const shouldConvertTerafont =
     terafontMode === "force" ||
     (terafontMode === "auto" && (hasTerafontName || preFontReport.status === "legacy_font_suspected"));
@@ -856,7 +872,7 @@ export async function extractPdfBlocks(
         }
       }
       const finalText = shouldConvertTerafont
-        ? normalizeText(convertMixedLineFromTerafont(item.text, convertAllNonGuj))
+        ? normalizeText(convertMixedLineFromTerafont(item.text, convertAllNonGuj, terafontVariant))
         : item.text;
       convertedParts.push(finalText);
       filtered.push({ ...item, text: finalText });
@@ -901,11 +917,12 @@ export async function extractPdfBlocks(
     const postText = convertedParts.join("\n");
     const postGuj = (postText.match(/[\u0A80-\u0AFF]/g) || []).length;
     if (postGuj >= 20) {
+      const label = terafontVariant === "varun" ? "Terafont Varun" : "Terafont Chandan";
       fontReport = {
         ...preFontReport,
         gujarati_chars: postGuj,
         status: "unicode_ok",
-        message: `Terafont Chandan legacy font converted to Unicode Gujarati (${postGuj.toLocaleString()} Gujarati chars across ${totalPages} pages).`,
+        message: `${label} legacy font converted to Unicode Gujarati (${postGuj.toLocaleString()} Gujarati chars across ${totalPages} pages).`,
       };
     }
   }
@@ -921,15 +938,21 @@ function decodeXmlEntities(str) {
     .replace(/&apos;/g, "'");
 }
 
-function extractParagraphTextFromXmlFragment(xmlFrag, forceTerafont = false, docHasTerafont = false) {
+function extractParagraphTextFromXmlFragment(
+  xmlFrag,
+  forceTerafont = false,
+  docHasTerafont = false,
+  terafontVariant = "chandan"
+) {
   const pieces = [];
   const runRe = /<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g;
   let rm;
   while ((rm = runRe.exec(xmlFrag)) !== null) {
     const runXml = rm[1];
+    const isVarunRun = /varun/i.test(runXml);
     const isTeraRun =
       forceTerafont ||
-      /terafont|chandan/i.test(runXml) ||
+      /terafont|chandan|varun/i.test(runXml) ||
       (docHasTerafont && !/times|calibri|arial|shruti|nirmala/i.test(runXml) && !/<w:rFonts\b/.test(runXml));
 
     const withBreaks = runXml
@@ -942,7 +965,11 @@ function extractParagraphTextFromXmlFragment(xmlFrag, forceTerafont = false, doc
       runText += decodeXmlEntities(tm[1]);
     }
     if (runText) {
-      pieces.push(isTeraRun ? convertTerafontChandanToUnicode(runText) : runText);
+      pieces.push(
+        isTeraRun
+          ? convertTerafontToUnicode(runText, isVarunRun ? "varun" : terafontVariant)
+          : runText
+      );
     }
   }
   return normalizeText(pieces.join(""));
@@ -960,8 +987,10 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib, terafon
   }
   const xmlText = await docFile.async("string");
   const stylesXml = (await zip.file("word/styles.xml")?.async("string")) || "";
+  const combinedXml = xmlText + "\n" + stylesXml;
   const docHasTerafont =
-    terafontMode !== "off" && /terafont|chandan/i.test(xmlText + "\n" + stylesXml);
+    terafontMode !== "off" && /terafont|chandan|varun/i.test(combinedXml);
+  const terafontVariant = /varun/i.test(combinedXml) && !/chandan/i.test(combinedXml) ? "varun" : "chandan";
   const forceTerafont = terafontMode === "force";
 
   const blocks = [];
@@ -984,7 +1013,7 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib, terafon
       const hasRendered = /<w:lastRenderedPageBreak\b/.test(frag);
       const hasExplicit = /<w:br\b[^>]*w:type=["']page["']/.test(frag);
       const hasBreakBefore = /<w:pageBreakBefore\b(?![^>]*w:val=["'](?:false|0)["'])/.test(frag);
-      const txt = extractParagraphTextFromXmlFragment(frag, forceTerafont, docHasTerafont);
+      const txt = extractParagraphTextFromXmlFragment(frag, forceTerafont, docHasTerafont, terafontVariant);
 
       if (useRenderedBreaks) {
         if (hasRendered || (hasBreakBefore && !sawManualBreakInEmptyPara)) {
@@ -1028,7 +1057,7 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib, terafon
           const pRe = /<w:p\b[^>]*>[\s\S]*?<\/w:p>/g;
           let pM;
           while ((pM = pRe.exec(tcM[1])) !== null) {
-            const pt = extractParagraphTextFromXmlFragment(pM[0], forceTerafont, docHasTerafont);
+            const pt = extractParagraphTextFromXmlFragment(pM[0], forceTerafont, docHasTerafont, terafontVariant);
             if (pt) cellParas.push(pt);
           }
           const cellText = cellParas.join(" ").replace(/\n/g, " ").trim();

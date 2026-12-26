@@ -4,6 +4,8 @@
 *.pdf
 *.docx
 *.bat
+*.ttf
+*.TTF
 /test_engine.mjs
 __pycache__/
 masters/

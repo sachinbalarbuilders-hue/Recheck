@@ -13,7 +13,7 @@ const JSZipModule = await import(
 );
 const JSZip = JSZipModule.default || globalThis.JSZip;
 
-const { compareDocuments, extractDocxBlocks, analyzeFontHealth, convertTerafontChandanToUnicode } = await import("./public/engine.js");
+const { compareDocuments, extractDocxBlocks, analyzeFontHealth, convertTerafontChandanToUnicode, convertTerafontToUnicode } = await import("./public/engine.js");
 const libs = { pdfjsLib, JSZip };
 
 async function makeDocxBuffer(pagesParas, includeRenderedBreaks = false) {
@@ -107,5 +107,6 @@ assert.equal(convertTerafontChandanToUnicode("1F[+O/"), "ક્ષેત્ર�
 assert.equal(convertTerafontChandanToUnicode("eF dF bF QF"), "ભ મ ખ ષ");
 assert.equal(convertTerafontChandanToUnicode("!`_#$%&*()"), "૧૨૦૩૪૫૬૭૮૯");
 assert.equal(convertTerafontChandanToUnicode('lS SM S[ S{ S] S} S\' S" S='), "કિ કો કે કૈ કુ કૂ કૃ ર્ક ક્ર");
+assert.equal(convertTerafontToUnicode("\u00C0 \u00C9", "varun"), "ત્ય ક્ત");
 
 console.log("ALL PURE-BROWSER ENGINE TESTS PASSED!");

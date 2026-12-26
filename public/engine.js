@@ -68,14 +68,15 @@ const TERAFONT_CHANDAN_MAP = {
   // Half consonants (collapse ્ + ા -> full consonant in post-pass)
   "1": "ક્ષ્",
   ":": "સ્",
+  "<": "લ્",
   "Q": "ષ્",
   "b": "ખ્",
   "d": "મ્",
   "e": "ભ્",
+  "g": "ન્",
   "x": "શ્",
   "\u009D": "થ્",
   "\u00BE": "ન્",
-  "\u00BF": "ત્",
   "\u00D1": "લ્",
 
   // Full consonants
@@ -128,6 +129,7 @@ const TERAFONT_CHANDAN_MAP = {
   "\u00AB": "જ",
   "\u00B9": "દ",
   "\u00BC": "ર",
+  "\u00BF": "ત્ત",
   "\u00C6": "શ્ર",
   "\u00C7": "શ્ર",
   "\u00C9": "ક",
@@ -185,10 +187,11 @@ const TERAFONT_CHANDAN_MAP = {
   "\u00A3": "દ્ધ",
   "\u00E2": "દ્ધ",
   "\u00E3": "દ્ર",
-  "\u00E4": "દ્દ",
-  "\u00E5": "દ્વ",
+  "\u00E4": "દ્વ",
+  "\u00E5": "દ્દ",
   "\u00CF": "દૃ",
   "\u00D0": "દ્ય",
+  "\u00D2": "જિ",
   "\u00D3": "ક્ષ્ય",
   "\u00D4": "જા",
   "\u00DD": "પ્ર",
@@ -253,6 +256,9 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
   out = out.replace(new RegExp(`\\uE100${clusterRe}`, "g"), "$1િ");
   out = out.replace(new RegExp(`\\uE101${clusterRe}`, "g"), "$1િં");
   out = out.replace(/\uE100/g, "િ").replace(/\uE101/g, "િં");
+
+  // Move ra-kar (્ર) placed after vowel matras back onto the consonant (e.g. ગે્ર -> ગ્રે)
+  out = out.replace(/([\u0A95-\u0AB9])([\u0ABE-\u0ACC]+)\u0ACD\u0AB0/g, "$1\u0ACD\u0AB0$2");
 
   // Move reph before the preceding consonant cluster + matras
   const syllWithMarks = "((?:[\\u0A95-\\u0AB9]\\u0ACD)*[\\u0A95-\\u0AB9][\\u0ABE-\\u0ACD]*)";

@@ -105,9 +105,11 @@ assert.equal(convertTerafontChandanToUnicode("VDNFJFN"), "અમદાવાદ"
 assert.equal(convertTerafontChandanToUnicode("AM5,"), "બોપલ");
 assert.equal(convertTerafontChandanToUnicode("1F[+O/"), "ક્ષેત્રફળ");
 assert.equal(convertTerafontChandanToUnicode("eF dF bF QF"), "ભ મ ખ ષ");
-assert.equal(convertTerafontChandanToUnicode("!`_#$&*()"), "૧૨૦૩૪૬૭૮૯");
+assert.equal(convertTerafontChandanToUnicode("!_#$&*()"), "૧૦૩૪૬૭૮૯");
 assert.equal(convertTerafontChandanToUnicode("5_4$($  %,M8  WZFJTL  VÁnMlUS"), "૫૦,૪૮૪  પ્લોટ  ધરાવતી  ઔદ્યોગિક");
 assert.equal(convertTerafontChandanToUnicode("tIFZ[  JrR[  HuIFDF\\  8=:84"), "ત્યારે  વચ્ચે  જગ્યામાં  ટ્રસ્ટ,");
+assert.equal(convertTerafontChandanToUnicode("jIFH  wIFG[  5l`RD[  5'yYS  £FZF  Z545_4___qv"), "વ્યાજ  ધ્યાને  પશ્ચિમે  પૃથ્થક  દ્વારા  ૨૫,૫૦,૦૦૦/-");
+assert.equal(convertTerafontChandanToUnicode("Z@  Zq#  £FZ"), "૨%  ૨/૩  દ્વાર");
 assert.equal(convertTerafontChandanToUnicode('lS SM S[ S{ S] S} S\' S" S='), "કિ કો કે કૈ કુ કૂ કૃ ર્ક ક્ર");
 assert.equal(convertTerafontToUnicode("\u00C0 \u00C9", "varun"), "ત્ય ક્ત");
 

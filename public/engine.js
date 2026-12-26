@@ -18,7 +18,6 @@ const LEGACY_FONT_MARKERS = [
 const TERAFONT_CHANDAN_MAP = {
   // Digits
   "!": "૧",
-  "`": "૨",
   "\u00FE": "૨",
   "#": "૩",
   "$": "૪",
@@ -70,14 +69,18 @@ const TERAFONT_CHANDAN_MAP = {
   ":": "સ્",
   "<": "લ્",
   "Q": "ષ્",
+  "`": "શ્",
   "b": "ખ્",
   "d": "મ્",
   "e": "ભ્",
   "g": "ન્",
+  "j": "વ્",
   "r": "ચ્",
   "t": "ત્",
   "u": "ગ્",
+  "w": "ધ્",
   "x": "શ્",
+  "y": "થ્",
   "\u009D": "થ્",
   "\u00BE": "ન્",
   "\u00D1": "લ્",
@@ -120,10 +123,7 @@ const TERAFONT_CHANDAN_MAP = {
   "a": "બ",
   "h": "ઝ",
   "i": "ટ",
-  "j": "ઠ",
   "n": "દ્ય",
-  "w": "દ",
-  "y": "શ",
   "z": "શ્ર",
   "\u00A1": "દ",
   "\u00A8": "ઝ",
@@ -185,7 +185,7 @@ const TERAFONT_CHANDAN_MAP = {
   "\u00AD": "રુ",
   "\u00AA": "ણુ",
   "\u00A4": "ક્લ",
-  "\u00A3": "દ્ધ",
+  "\u00A3": "દ્વ",
   "\u00E2": "દ્ધ",
   "\u00E3": "દ્ર",
   "\u00E4": "દ્વ",
@@ -266,7 +266,7 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
   out = out.replace(/([\u0A81-\u0A83])([\u0ABE-\u0ACC\u0AC5\u0AC9]+)/g, "$2$1");
 
   // Convert visual letter lookalikes પ (5) / ર (Z) to digits ૫ / ૨ when directly inside numeric sequences
-  for (let pass = 0; pass < 3; pass++) {
+  for (let pass = 0; pass < 6; pass++) {
     out = out
       .replace(/(?<=[\u0AE6-\u0AEF][.,]?)[પ]/g, "૫")
       .replace(/[પ](?=[.,]?[\u0AE6-\u0AEF])/g, "૫")
@@ -274,6 +274,12 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
       .replace(/[ર](?=[.,]?[\u0AE6-\u0AEF])/g, "૨");
   }
   out = out
+    .replace(/(^|\s)ર(?=[%\/])/g, "$1૨")
+    .replace(/(^|\s)પ(?=[%\/])/g, "$1૫")
+    .replace(/(?<=[\u0AE6-\u0AEF]\/)[પર]+/g, (m) => m.replace(/પ/g, "૫").replace(/ર/g, "૨"))
+    .replace(/(^|[\s\/(])(?:રપ|રર|પપ)(?=$|[\s.,)/-])/g, (m, pfx) =>
+      pfx + m.slice(pfx.length).replace(/પ/g, "૫").replace(/ર/g, "૨")
+    )
     .replace(/(ઉ\.આ\.વ\.\s*)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
     .replace(/([\u0AE6-\u0AEF]\/)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
     .replace(/(^|[.\n]\s*)ર\.(?=\s)/g, "$1૨.")

@@ -26,19 +26,19 @@
       <form id="compareForm" novalidate>
         <div class="input-grid">
           <div class="input-pane">
-            <div class="pane-title">Master Document <span class="fmt-note">(.pdf / .docx)</span></div>
+            <div class="pane-title">Original Document <span class="fmt-note">(.pdf / .docx)</span></div>
             <label class="file-row" id="masterDropzone" for="masterFile">
               <input type="file" id="masterFile" accept=".pdf,.docx">
-              <span class="btn">Browse Master File</span>
+              <span class="btn">Browse Original File</span>
               <span class="file-name" id="masterFileName">No file selected (or drop file here)</span>
             </label>
           </div>
 
           <div class="input-pane">
-            <div class="pane-title">Advocate / Customer Draft <span class="fmt-note">(.pdf / .docx)</span></div>
+            <div class="pane-title">Updated Document <span class="fmt-note">(.pdf / .docx)</span></div>
             <label class="file-row" id="draftDropzone" for="draftFile">
               <input type="file" id="draftFile" accept=".pdf,.docx">
-              <span class="btn">Browse Draft File</span>
+              <span class="btn">Browse Updated File</span>
               <span class="file-name" id="draftFileName">No file selected (or drop file here)</span>
             </label>
           </div>
@@ -56,7 +56,7 @@
         </div>
 
         <div class="submit-bar">
-          <button type="submit" id="compareBtn" class="btn btn-primary">Compare Master vs. Draft</button>
+          <button type="submit" id="compareBtn" class="btn btn-primary">Compare Documents</button>
           <span id="statusText" class="status-msg">Processed in your browser — files never leave your device and are never stored.</span>
         </div>
       </form>
@@ -81,8 +81,8 @@
             <thead>
               <tr>
                 <th style="width:110px;">Page</th>
-                <th style="width:160px;">Master</th>
-                <th style="width:160px;">Draft</th>
+                <th style="width:160px;">Original</th>
+                <th style="width:160px;">Updated</th>
                 <th>Context</th>
                 <th style="width:70px;"></th>
               </tr>

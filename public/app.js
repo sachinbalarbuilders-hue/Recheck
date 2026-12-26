@@ -145,8 +145,8 @@ exportHtmlBtn.addEventListener("click", () => {
   };
 
   const wlHtml = wl.length
-    ? `<h2>Changed Numbers, Amounts &amp; Survey Codes (${wl.length})</h2>
-       <table><thead><tr><th>Page</th><th>Master</th><th>Draft</th><th>Context</th></tr></thead><tbody>
+    ? `<h2>Changed Numbers, Amounts &amp; Codes (${wl.length})</h2>
+       <table><thead><tr><th>Page</th><th>Original</th><th>Updated</th><th>Context</th></tr></thead><tbody>
        ${wl
          .map(
            (w) =>
@@ -164,7 +164,7 @@ exportHtmlBtn.addEventListener("click", () => {
       (r) => `<tr>
         <td class="meta">
           <div class="badge badge-${escapeHtml(r.category)}">${escapeHtml(catLabels[r.category] || r.category)}</div>
-          <div class="pages">Master: p.${escapeHtml(r.master_page)}<br>Draft: p.${escapeHtml(r.draft_page)}</div>
+          <div class="pages">Original: p.${escapeHtml(r.master_page)}<br>Updated: p.${escapeHtml(r.draft_page)}</div>
           <div class="note">${escapeHtml(r.notes)}</div>
         </td>
         <td>${r.master_html}</td>
@@ -194,8 +194,8 @@ exportHtmlBtn.addEventListener("click", () => {
 </style></head><body>
   <h1>Document Verification Report</h1>
   <div class="meta-bar">
-    <strong>Master:</strong> ${escapeHtml(lastReport.master_info.filename)} (${lastReport.master_info.total_pages} pages) &nbsp;|&nbsp;
-    <strong>Draft:</strong> ${escapeHtml(lastReport.draft_info.filename)} (${lastReport.draft_info.total_pages} pages) &nbsp;|&nbsp;
+    <strong>Original:</strong> ${escapeHtml(lastReport.master_info.filename)} (${lastReport.master_info.total_pages} pages) &nbsp;|&nbsp;
+    <strong>Updated:</strong> ${escapeHtml(lastReport.draft_info.filename)} (${lastReport.draft_info.total_pages} pages) &nbsp;|&nbsp;
     <strong>Generated:</strong> ${escapeHtml(lastReport.generated_at)}
   </div>
   <div class="stats">
@@ -206,8 +206,8 @@ exportHtmlBtn.addEventListener("click", () => {
   </div>
   ${wlHtml}
   <h2>Clause-by-Clause Comparison (${rows.length} shown)</h2>
-  <table><thead><tr><th>Status &amp; Pages</th><th>Master Document</th><th>Draft Document</th></tr></thead>
-  <tbody>${diffRowsHtml || "<tr><td colspan='3'>No differences found. Document matches Master 100%.</td></tr>"}</tbody></table>
+  <table><thead><tr><th>Status &amp; Pages</th><th>Original Document</th><th>Updated Document</th></tr></thead>
+  <tbody>${diffRowsHtml || "<tr><td colspan='3'>No differences found. Both documents match 100%.</td></tr>"}</tbody></table>
 </body></html>`;
 
   const blob = new Blob([htmlDoc], { type: "text/html;charset=utf-8" });
@@ -229,11 +229,11 @@ form.addEventListener("submit", async (e) => {
   const selectedDraft = droppedDraftFile || draftFileInput.files[0] || null;
 
   if (!selectedMaster) {
-    showError("Please select a Master Document (.pdf or .docx) file.");
+    showError("Please select the Original Document (.pdf or .docx) file.");
     return;
   }
   if (!selectedDraft) {
-    showError("Please select the Advocate / Customer Draft (.pdf or .docx) file.");
+    showError("Please select the Updated Document (.pdf or .docx) file.");
     return;
   }
 
@@ -287,8 +287,8 @@ function renderReport(data) {
   const mInfo = data.master_info;
   const dInfo = data.draft_info;
   fontDiagnostics.innerHTML = [
-    { label: "Master", info: mInfo },
-    { label: "Draft", info: dInfo },
+    { label: "Original", info: mInfo },
+    { label: "Updated", info: dInfo },
   ]
     .map(
       ({ label, info }) => `
@@ -306,7 +306,7 @@ function renderReport(data) {
     <span class="summary-item"><strong>Data / Numbers:</strong> ${s.data_change}</span>
     <span class="summary-item summary-ok"><strong>Identical:</strong> ${s.identical}</span>
     <span class="summary-item"><strong>Total Clauses:</strong> ${s.total_clauses}</span>
-    <span class="summary-item"><strong>Pages (Master / Draft):</strong> ${mInfo.total_pages} / ${dInfo.total_pages}</span>
+    <span class="summary-item"><strong>Pages (Original / Updated):</strong> ${mInfo.total_pages} / ${dInfo.total_pages}</span>
   `;
 
   document.getElementById("cntChanges").textContent = s.total_changes;
@@ -378,7 +378,7 @@ function renderRows() {
   if (filtered.length === 0) {
     diffList.innerHTML =
       currentFilter === "changes" && !query
-        ? '<div class="empty-state">No differences found. Draft matches the Master Document 100%.</div>'
+        ? '<div class="empty-state">No differences found. Both documents match 100%.</div>'
         : '<div class="empty-state">No clauses match the current filter.</div>';
     return;
   }
@@ -393,8 +393,8 @@ function renderRows() {
           <div class="meta-pages">#${r.row_id} &middot; p.${escapeHtml(r.master_page)} &rarr; p.${escapeHtml(r.draft_page)}</div>
           <div class="meta-note">${escapeHtml(r.notes)}</div>
         </td>
-        <td class="diff-text-cell" lang="gu" data-label="Master Document (p.${escapeHtml(r.master_page)})">${r.master_html}</td>
-        <td class="diff-text-cell" lang="gu" data-label="Draft Document (p.${escapeHtml(r.draft_page)})">${r.draft_html}</td>
+        <td class="diff-text-cell" lang="gu" data-label="Original Document (p.${escapeHtml(r.master_page)})">${r.master_html}</td>
+        <td class="diff-text-cell" lang="gu" data-label="Updated Document (p.${escapeHtml(r.draft_page)})">${r.draft_html}</td>
       </tr>`;
     })
     .join("");
@@ -404,8 +404,8 @@ function renderRows() {
       <thead>
         <tr>
           <th style="width:170px;">Status &amp; Page</th>
-          <th>Master Document</th>
-          <th>Draft Document</th>
+          <th>Original Document</th>
+          <th>Updated Document</th>
         </tr>
       </thead>
       <tbody>${rowsHtml}</tbody>

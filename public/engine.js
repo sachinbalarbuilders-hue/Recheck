@@ -803,10 +803,10 @@ function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
       master_text: block.text,
       draft_text: "",
       master_html: `<del class="diff-del">${esc}</del>`,
-      draft_html: '<span class="empty-marker">— Removed in Advocate Draft —</span>',
+      draft_html: '<span class="empty-marker">— Removed in Updated Document —</span>',
       similarity: 0,
       changed_numbers: numItems,
-      notes: "Paragraph present in Master was removed in Advocate Draft.",
+      notes: "Paragraph present in Original was removed in Updated document.",
     };
     rows.push(row);
     counts.deleted_clause++;
@@ -831,11 +831,11 @@ function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
       draft_page: block.page_label,
       master_text: "",
       draft_text: block.text,
-      master_html: '<span class="empty-marker">— Not in Master —</span>',
+      master_html: '<span class="empty-marker">— Not in Original —</span>',
       draft_html: `<ins class="diff-ins">${esc}</ins>`,
       similarity: 0,
       changed_numbers: numItems,
-      notes: "New paragraph added in Advocate Draft.",
+      notes: "New paragraph added in Updated document.",
     };
     rows.push(row);
     counts.added_clause++;

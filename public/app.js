@@ -11,6 +11,9 @@ const draftDropzone = document.getElementById("draftDropzone");
 const masterFileName = document.getElementById("masterFileName");
 const draftFileName = document.getElementById("draftFileName");
 const compareBtn = document.getElementById("compareBtn");
+const compareBtnLabel = compareBtn.querySelector(".btn-label");
+const processingBar = document.getElementById("processingBar");
+const processingStepText = document.getElementById("processingStepText");
 const statusText = document.getElementById("statusText");
 const errorBanner = document.getElementById("errorBanner");
 const resultsSection = document.getElementById("resultsSection");
@@ -290,13 +293,22 @@ form.addEventListener("submit", async (e) => {
   }
 
   compareBtn.disabled = true;
-  statusText.textContent = "Reading pages & aligning clauses in browser…";
+  compareBtn.classList.add("is-loading");
+  if (compareBtnLabel) compareBtnLabel.textContent = "Comparing…";
+  processingStepText.textContent = "Reading pages & aligning clauses in browser…";
+  processingBar.style.display = "block";
+  statusText.textContent = "Processing documents locally…";
+
+  // Yield a frame so the browser paints the spinner and progress bar before heavy parsing starts
+  await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
 
   try {
     const [masterBuf, draftBuf] = await Promise.all([
       selectedMaster.arrayBuffer(),
       selectedDraft.arrayBuffer(),
     ]);
+
+    processingStepText.textContent = "Extracting text & comparing clauses…";
 
     const data = await compareDocuments(
       masterBuf,
@@ -319,6 +331,9 @@ form.addEventListener("submit", async (e) => {
     statusText.textContent = "Processed in your browser — files never leave your device and are never stored.";
   } finally {
     compareBtn.disabled = false;
+    compareBtn.classList.remove("is-loading");
+    if (compareBtnLabel) compareBtnLabel.textContent = "Compare Documents";
+    processingBar.style.display = "none";
   }
 });
 

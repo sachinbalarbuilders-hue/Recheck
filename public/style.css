@@ -306,8 +306,86 @@ select {
 }
 
 .btn-primary:disabled {
-  opacity: 0.6;
+  opacity: 0.78;
   cursor: wait;
+}
+
+.btn-spinner,
+.proc-spinner {
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.35);
+  border-top-color: #ffffff;
+  animation: recheck-spin 0.7s linear infinite;
+  flex-shrink: 0;
+}
+
+.btn-spinner {
+  display: none;
+  margin-right: 7px;
+}
+
+.btn-primary.is-loading .btn-spinner {
+  display: inline-block;
+}
+
+.processing-bar {
+  margin-top: 10px;
+  padding: 9px 11px;
+  border: 1px solid var(--border);
+  border-radius: 3px;
+  background: var(--subtle);
+}
+
+.processing-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--accent);
+  margin-bottom: 7px;
+}
+
+.proc-spinner {
+  border-color: #cfd6df;
+  border-top-color: var(--accent);
+}
+
+.progress-track {
+  position: relative;
+  height: 5px;
+  width: 100%;
+  overflow: hidden;
+  background: #e1e4e8;
+  border-radius: 2px;
+}
+
+.progress-fill {
+  position: absolute;
+  top: 0;
+  left: -38%;
+  height: 100%;
+  width: 38%;
+  background: var(--accent);
+  border-radius: 2px;
+  animation: recheck-indeterminate 1.15s ease-in-out infinite;
+}
+
+@keyframes recheck-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes recheck-indeterminate {
+  0% {
+    left: -38%;
+  }
+  100% {
+    left: 100%;
+  }
 }
 
 .status-msg {

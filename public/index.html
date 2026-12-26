@@ -76,8 +76,21 @@
         </div>
 
         <div class="submit-bar">
-          <button type="submit" id="compareBtn" class="btn btn-primary">Compare Documents</button>
+          <button type="submit" id="compareBtn" class="btn btn-primary">
+            <span class="btn-spinner" aria-hidden="true"></span>
+            <span class="btn-label">Compare Documents</span>
+          </button>
           <span id="statusText" class="status-msg">Processed in your browser — files never leave your device and are never stored.</span>
+        </div>
+
+        <div id="processingBar" class="processing-bar" role="status" aria-live="polite" style="display:none;">
+          <div class="processing-head">
+            <span class="proc-spinner" aria-hidden="true"></span>
+            <span id="processingStepText">Reading pages &amp; aligning clauses…</span>
+          </div>
+          <div class="progress-track" aria-hidden="true">
+            <div class="progress-fill"></div>
+          </div>
         </div>
       </form>
     </section>

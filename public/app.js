@@ -26,7 +26,6 @@ const watchlistTbody = document.getElementById("watchlistTbody");
 const toggleWatchlistBtn = document.getElementById("toggleWatchlistBtn");
 const diffList = document.getElementById("diffList");
 const searchInput = document.getElementById("searchInput");
-const exportHtmlBtn = document.getElementById("exportHtmlBtn");
 const printBtn = document.getElementById("printBtn");
 
 let lastReport = null;
@@ -184,97 +183,6 @@ document.getElementById("filterPills").addEventListener("click", (e) => {
 searchInput.addEventListener("input", () => renderRows());
 
 printBtn.addEventListener("click", () => window.print());
-
-exportHtmlBtn.addEventListener("click", () => {
-  if (!lastReport) return;
-  const onlyChanges = currentFilter !== "all";
-  const rows = (lastReport.rows || []).filter((r) => (onlyChanges ? r.category !== "identical" : true));
-  const s = lastReport.summary || {};
-  const wl = lastReport.number_watchlist || [];
-  const catLabels = {
-    clause_alert: "CLAUSE ALERT",
-    deleted_clause: "DELETED",
-    added_clause: "ADDED",
-    data_change: "DATA UPDATE",
-    identical: "IDENTICAL",
-  };
-
-  const wlHtml = wl.length
-    ? `<h2>Changed Numbers, Amounts &amp; Codes (${wl.length})</h2>
-       <table><thead><tr><th>Page</th><th>Original</th><th>Updated</th><th>Context</th></tr></thead><tbody>
-       ${wl
-         .map(
-           (w) =>
-             `<tr><td>p.${escapeHtml(w.master_page)} &rarr; p.${escapeHtml(w.draft_page)}</td>
-              <td><del class="diff-del">${escapeHtml(w.master)}</del></td>
-              <td><ins class="diff-ins">${escapeHtml(w.draft)}</ins></td>
-              <td>${escapeHtml(w.snippet)}</td></tr>`
-         )
-         .join("")}
-       </tbody></table>`
-    : "";
-
-  const diffRowsHtml = rows
-    .map(
-      (r) => `<tr>
-        <td class="meta">
-          <div class="badge badge-${escapeHtml(r.category)}">${escapeHtml(catLabels[r.category] || r.category)}</div>
-          <div class="pages">Original: p.${escapeHtml(r.master_page)}<br>Updated: p.${escapeHtml(r.draft_page)}</div>
-          <div class="note">${escapeHtml(r.notes)}</div>
-        </td>
-        <td>${r.master_html}</td>
-        <td>${r.draft_html}</td>
-      </tr>`
-    )
-    .join("");
-
-  const htmlDoc = `<!DOCTYPE html>
-<html lang="gu"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Document Recheck Report</title>
-<style>
-  body { font-family: 'Shruti', 'Nirmala UI', 'Kohinoor Gujarati', system-ui, sans-serif; margin: 20px; color: #1a1a1a; line-height: 1.5; }
-  h1 { margin: 0 0 6px; font-size: 19px; } h2 { margin: 20px 0 8px; font-size: 15px; }
-  .meta-bar { background: #f5f5f5; border: 1px solid #ccc; padding: 10px 12px; margin-bottom: 12px; font-size: 13px; }
-  .stats { display: flex; flex-wrap: wrap; gap: 10px; margin-bottom: 14px; }
-  .stat { border: 1px solid #ccc; padding: 7px 11px; font-size: 13px; background: #fff; }
-  table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 13.5px; }
-  th, td { border: 1px solid #ccc; padding: 7px 9px; vertical-align: top; text-align: left; }
-  th { background: #f5f5f5; } .meta { width: 175px; font-size: 12px; background: #f9f9f9; }
-  .badge { font-weight: 700; font-size: 11px; margin-bottom: 4px; }
-  .badge-clause_alert, .badge-deleted_clause { color: #a4000f; } .badge-added_clause { color: #8a4b00; }
-  .badge-data_change { color: #1b365d; } .badge-identical { color: #0e6027; }
-  del.diff-del { background: #fbeaea; color: #a4000f; padding: 1px 3px; text-decoration: line-through; }
-  ins.diff-ins { background: #eaf6ec; color: #0e6027; padding: 1px 3px; text-decoration: none; font-weight: 600; }
-  .empty-marker { color: #555; font-style: italic; } .pages { margin-top: 4px; } .note { margin-top: 4px; color: #555; }
-</style></head><body>
-  <h1>Document Verification Report</h1>
-  <div class="meta-bar">
-    <strong>Original:</strong> ${escapeHtml(lastReport.master_info.filename)} (${lastReport.master_info.total_pages} pages) &nbsp;|&nbsp;
-    <strong>Updated:</strong> ${escapeHtml(lastReport.draft_info.filename)} (${lastReport.draft_info.total_pages} pages) &nbsp;|&nbsp;
-    <strong>Generated:</strong> ${escapeHtml(lastReport.generated_at)}
-  </div>
-  <div class="stats">
-    <div class="stat"><strong>Total Clauses:</strong> ${s.total_clauses || 0}</div>
-    <div class="stat"><strong>Identical:</strong> ${s.identical || 0}</div>
-    <div class="stat"><strong>High-Risk Alerts:</strong> ${s.high_risk_count || 0}</div>
-    <div class="stat"><strong>Data/Numbers:</strong> ${s.data_change || 0}</div>
-  </div>
-  ${wlHtml}
-  <h2>Clause-by-Clause Comparison (${rows.length} shown)</h2>
-  <table><thead><tr><th>Status &amp; Pages</th><th>Original Document</th><th>Updated Document</th></tr></thead>
-  <tbody>${diffRowsHtml || "<tr><td colspan='3'>No differences found. Both documents match 100%.</td></tr>"}</tbody></table>
-</body></html>`;
-
-  const blob = new Blob([htmlDoc], { type: "text/html;charset=utf-8" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `Recheck_Report_${(lastReport.draft_info?.filename || "document").replace(/\.[^.]+$/, "")}.html`;
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
-});
 
 form.addEventListener("submit", async (e) => {
   e.preventDefault();

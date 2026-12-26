@@ -241,11 +241,11 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
     .replace(/અા/g, "આ")
     .replace(/આે/g, "ઓ")
     .replace(/આૈ/g, "ઔ")
-    .replace(/ઓૈ/g, "ઔ")
     .replace(/અે/g, "એ")
     .replace(/અૈ/g, "ઐ")
     .replace(/અો/g, "ઓ")
-    .replace(/અૌ/g, "ઔ");
+    .replace(/અૌ/g, "ઔ")
+    .replace(/ઓૈ/g, "ઔ");
 
   // Combine stacked matra strokes
   out = out
@@ -744,22 +744,26 @@ function isFontBucketTerafont(bucketText) {
   const gujCount = (compact.match(/[\u0A80-\u0AFF]/g) || []).length;
   if (gujCount / compact.length >= 0.08) return false;
 
-  const tokens = bucketText.trim().split(/\s+/).filter(Boolean);
-  let gibberish = 0;
+  // Split on whitespace and slashes to inspect real words vs RERA/PAN/ID paths
+  const tokens = bucketText.trim().split(/[\s/]+/).filter(Boolean);
+  let terafontHits = 0;
   let checked = 0;
   for (const rawTok of tokens.slice(0, 600)) {
     const t = rawTok.replace(/^[().,:;]+|[().,:;]+$/g, "");
     if (!t || /^[0-9.,:/\-]+$/.test(t)) continue;
-    if (/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(t)) continue;
+    // Skip standard PAN / RERA / alphanumeric IDs like ABHPB3212D, PAA16343
+    if (/^[A-Z]{2,6}[0-9]{3,}[A-Z0-9]*$/.test(t)) continue;
     checked++;
     const hasTerafontPattern =
       /[A-Za-z][\[\]{}\\^~`]|[0-9][A-Za-z]|[A-Za-z][0-9]/.test(rawTok) ||
       /[a-z][A-Z]/.test(t) ||
-      (t.length >= 3 && !/[aeiouyAEIOUY]/.test(t) && !/^(PAN|NO|RS|SQ|FT|MT|NOC|TDS|BU|NA|TP|FP|GST|FSI|UPI|UTR|RTGS|NEFT)$/i.test(t));
-    if (hasTerafontPattern) gibberish++;
+      (t.length >= 3 &&
+        !/[aeiouyAEIOUY]/.test(t) &&
+        !/^(PAN|NO|PR|GJ|RS|SQ|FT|MT|NOC|TDS|BU|NA|TP|FP|GST|FSI|UPI|UTR|RTGS|NEFT|VAPI|VALSAD)$/i.test(t));
+    if (hasTerafontPattern) terafontHits++;
   }
   if (checked === 0) return false;
-  return gibberish / checked >= 0.30;
+  return terafontHits >= 2 && terafontHits / checked >= 0.35;
 }
 
 /**
@@ -809,39 +813,45 @@ export async function extractPdfBlocks(
       const tr = item.transform || [1, 0, 0, 11, 0, 0];
       const fontSize = Math.abs(tr[3]) || item.height || 11;
       const x = tr[4] || 0;
-      const topY = pHeight - (tr[5] || 0) - fontSize;
+      const baselineY = pHeight - (tr[5] || 0);
+      const topY = baselineY - fontSize;
       spans.push({
         str: text,
         fontId,
         x,
         width: item.width || 0,
+        baselineY,
         topY,
-        bottomY: topY + fontSize,
+        bottomY: baselineY,
         fontSize,
         hasEOL: Boolean(item.hasEOL),
       });
     }
 
-    // Sort spans top-to-bottom (3.5pt band), left-to-right
+    // Sort spans top-to-bottom by baseline (3.5pt band), left-to-right
     spans.sort((a, b) => {
-      if (Math.abs(a.topY - b.topY) <= 3.5) return a.x - b.x;
-      return a.topY - b.topY;
+      if (Math.abs(a.baselineY - b.baselineY) <= 3.5) return a.x - b.x;
+      return a.baselineY - b.baselineY;
     });
 
-    // Group spans into visual lines, preserving per-font segments
+    // Group spans into visual lines by baseline, preserving per-font segments
     const lines = [];
     for (const sp of spans) {
       if (!sp.str.trim()) continue;
       const curLine = lines[lines.length - 1];
-      if (curLine && Math.abs(sp.topY - curLine.topY) <= Math.max(3.5, curLine.fontSize * 0.45)) {
+      if (
+        curLine &&
+        Math.abs(sp.baselineY - curLine.baselineY) <= Math.max(3.5, curLine.fontSize * 0.4)
+      ) {
         const gap = sp.x - curLine.endX;
+        const lastSeg = curLine.segments[curLine.segments.length - 1];
+        const fontChanged = Boolean(lastSeg && lastSeg.fontId !== sp.fontId);
         const needSpace =
-          gap > Math.max(2.2, curLine.fontSize * 0.2) &&
+          (gap > Math.max(1.3, curLine.fontSize * 0.13) || (fontChanged && gap > -1.5)) &&
           !curLine.text.endsWith(" ") &&
           !sp.str.startsWith(" ");
         const prefix = needSpace ? " " : "";
         curLine.text += prefix + sp.str;
-        const lastSeg = curLine.segments[curLine.segments.length - 1];
         if (lastSeg && lastSeg.fontId === sp.fontId) {
           lastSeg.text += prefix + sp.str;
         } else {
@@ -855,6 +865,7 @@ export async function extractPdfBlocks(
           segments: [{ fontId: sp.fontId, text: sp.str }],
           x0: sp.x,
           endX: sp.x + sp.width,
+          baselineY: sp.baselineY,
           topY: sp.topY,
           bottomY: sp.bottomY,
           fontSize: sp.fontSize,

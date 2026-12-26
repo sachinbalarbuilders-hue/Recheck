@@ -13,7 +13,7 @@ const JSZipModule = await import(
 );
 const JSZip = JSZipModule.default || globalThis.JSZip;
 
-const { compareDocuments, extractDocxBlocks, analyzeFontHealth } = await import("./public/engine.js");
+const { compareDocuments, extractDocxBlocks, analyzeFontHealth, convertTerafontChandanToUnicode } = await import("./public/engine.js");
 const libs = { pdfjsLib, JSZip };
 
 async function makeDocxBuffer(pagesParas, includeRenderedBreaks = false) {
@@ -97,5 +97,15 @@ const normalEngReport = analyzeFontHealth(
   new Set(["Calibri"])
 );
 assert.equal(normalEngReport.status, "unicode_ok");
+
+// 4. Test verified Terafont-Chandan -> Unicode Gujarati conversion
+assert.equal(convertTerafontChandanToUnicode("J[RF^"), "વેચાણ");
+assert.equal(convertTerafontChandanToUnicode("N:TFJ[H"), "દસ્તાવેજ");
+assert.equal(convertTerafontChandanToUnicode("VDNFJFN"), "અમદાવાદ");
+assert.equal(convertTerafontChandanToUnicode("AM5,"), "બોપલ");
+assert.equal(convertTerafontChandanToUnicode("1F[+O/"), "ક્ષેત્રફળ");
+assert.equal(convertTerafontChandanToUnicode("eF dF bF QF"), "ભ મ ખ ષ");
+assert.equal(convertTerafontChandanToUnicode("!`_#$%&*()"), "૧૨૦૩૪૫૬૭૮૯");
+assert.equal(convertTerafontChandanToUnicode('lS SM S[ S{ S] S} S\' S" S='), "કિ કો કે કૈ કુ કૂ કૃ ર્ક ક્ર");
 
 console.log("ALL PURE-BROWSER ENGINE TESTS PASSED!");

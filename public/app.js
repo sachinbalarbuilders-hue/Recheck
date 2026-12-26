@@ -255,6 +255,7 @@ form.addEventListener("submit", async (e) => {
       {
         stripHeaders: document.getElementById("stripHeadersChk").checked,
         ignoreDigitScript: document.getElementById("ignoreDigitScriptChk").checked,
+        terafontMode: document.getElementById("terafontAutoChk").checked ? "auto" : "off",
       }
     );
 

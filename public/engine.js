@@ -9,10 +9,276 @@ const GUJ_DIGIT_MAP = {
 };
 
 const LEGACY_FONT_MARKERS = [
-  "lmg", "terafont", "gopika", "shree", "harikrishna", "kruti",
+  "lmg", "terafont", "chandan", "gopika", "shree", "harikrishna", "kruti",
   "avantika", "bharati", "bharti", "chanakya", "saral", "sulekh",
   "nilkanth", "radha", "akshar",
 ];
+
+// Verified character map extracted directly from TERAFONT-CHANDAN.ttf
+const TERAFONT_CHANDAN_MAP = {
+  // Digits
+  "!": "૧",
+  "`": "૨",
+  "\u00FE": "૨",
+  "#": "૩",
+  "$": "૪",
+  "%": "૫",
+  "&": "૬",
+  "*": "૭",
+  "(": "૮",
+  ")": "૯",
+  "_": "૦",
+
+  // Punctuation
+  "2": "×",
+  "4": ",",
+  "@": "%",
+  "P": ".",
+  "c": "'",
+  "f": ")",
+  "m": "?",
+  "o": ":",
+  "q": "/",
+  "s": "(",
+  "v": "-",
+  "\u00AC": '"',
+  "\u00B2": "÷",
+  "\u00B3": ".",
+  "\u00B4": "+",
+  "\u00B7": "*",
+  "\u00B8": ";",
+  "\u00F2": "[",
+  "\u00F3": "]",
+  "\u02DC": ",",
+  "\u2014": "'",
+  "\u2219": "*",
+
+  // Independent vowels
+  "V": "અ",
+  ".": "ઈ",
+  ">": "ઈ",
+  "\u00AE": "ઈ",
+  "p": "ઉ",
+  "\u00B5": "ઊ",
+  "\u00E9": "ઊ",
+  "\u00EA": "ઊં",
+  "\u00EB": "ઉં",
+  "k": "ઋ",
+
+  // Half consonants (collapse ્ + ા -> full consonant in post-pass)
+  "1": "ક્ષ્",
+  ":": "સ્",
+  "Q": "ષ્",
+  "b": "ખ્",
+  "d": "મ્",
+  "e": "ભ્",
+  "x": "શ્",
+  "\u009D": "થ્",
+  "\u00BE": "ન્",
+  "\u00BF": "ત્",
+  "\u00D1": "લ્",
+
+  // Full consonants
+  "+": "ત્ર",
+  ",": "લ",
+  "-": "ઢ",
+  "/": "ળ",
+  "0": "ડ",
+  "3": "ધ",
+  "5": "પ",
+  "6": "ણ",
+  "7": "જ્ઞ",
+  "8": "ટ",
+  "9": "ઠ",
+  ";": "સ",
+  "?": "ળ",
+  "A": "બ",
+  "B": "ખ",
+  "C": "હ",
+  "D": "મ",
+  "E": "ભ",
+  "G": "ન",
+  "H": "જ",
+  "I": "ય",
+  "J": "વ",
+  "K": "છ",
+  "N": "દ",
+  "O": "ફ",
+  "R": "ચ",
+  "S": "ક",
+  "T": "ત",
+  "U": "ગ",
+  "W": "ઘ",
+  "X": "શ",
+  "Y": "થ",
+  "Z": "ર",
+  "^": "ણ",
+  "a": "બ",
+  "h": "ઝ",
+  "i": "ટ",
+  "j": "ઠ",
+  "n": "ધ",
+  "r": "ર",
+  "w": "દ",
+  "y": "શ",
+  "z": "શ્ર",
+  "\u00A1": "દ",
+  "\u00A8": "ઝ",
+  "\u00A9": "ક",
+  "\u00AB": "જ",
+  "\u00B9": "દ",
+  "\u00BC": "ર",
+  "\u00C6": "શ્ર",
+  "\u00C7": "શ્ર",
+  "\u00C9": "ક",
+  "\u00CA": "ક",
+  "\u00CB": "ફ",
+  "\u00CC": "ક",
+  "\u00D8": "ષ",
+  "\u00D9": "ક્ષ",
+  "\u00DB": "દ",
+  "\u00DC": "ઝ",
+  "\u00DF": "જ",
+  "\u00EC": "હ",
+  "\u00F1": "હ",
+  "\u0161": "શ",
+  "\u2013": "ય",
+
+  // Pre-base short-i sentinels (moved after following consonant cluster)
+  "l": "\uE100",
+  "\u00C2": "\uE100",
+  "\u00C3": "\uE101",
+
+  // Vowel signs & modifiers
+  "F": "ા",
+  "\u00D7": "ા",
+  "L": "ી",
+  "\u00C4": "ીં",
+  "]": "ુ",
+  "\u00D5": "ુ",
+  "}": "ૂ",
+  "\u00D6": "ૂ",
+  "'": "ૃ",
+  "\u00B0": "ૃ",
+  "[": "ે",
+  "{": "ૈ",
+  "M": "ો",
+  "\u00C1": "ૌ",
+  "\\": "ં",
+  "\u009E": "ૈં",
+  "\u00A5": "ઁ",
+  "\u00B6": "ૅ",
+  "=": "્ર",
+  "|": "્ર",
+  "\u2122": "્ર",
+  "\u0178": "્",
+  '"': "\uE102", // reph (moves before preceding cluster)
+  "\u00C5": "\uE103", // reph + anusvara
+
+  // Conjuncts & precomposed forms
+  "t": "્ત",
+  "\u00C0": "્ત",
+  "~": "રૂ",
+  "\u00AD": "રુ",
+  "\u00AA": "ણુ",
+  "\u00A4": "ક્લ",
+  "\u00A3": "દ્ધ",
+  "\u00E2": "દ્ધ",
+  "\u00E3": "દ્ર",
+  "\u00E4": "દ્દ",
+  "\u00E5": "દ્વ",
+  "\u00CF": "દૃ",
+  "\u00D0": "દ્ય",
+  "\u00D3": "ક્ષ્ય",
+  "\u00D4": "જા",
+  "\u00DD": "પ્ર",
+  "\u00DE": "ક્ક",
+  "\u00E0": "સ્ત્ર",
+  "\u00E6": "હ્ય",
+  "\u00ED": "હ્લ",
+  "\u00EE": "હ્ન",
+  "\u00EF": "હ્મ",
+  "\u00F0": "હ્વ",
+  "\u00CE": "ટ્ટ",
+  "\u00F4": "ટ્ઠ",
+  "\u00F8": "ટ્ઠ",
+  "\u00FC": "શ્ચ",
+  "\u00FD": "હૃ",
+  "\u203A": "ૐ",
+};
+
+/**
+ * Convert legacy Terafont Chandan ASCII/Windows-1252 text to Unicode Gujarati.
+ */
+export function convertTerafontChandanToUnicode(text) {
+  if (!text) return "";
+  let out = "";
+  for (const ch of text) {
+    out += Object.prototype.hasOwnProperty.call(TERAFONT_CHANDAN_MAP, ch)
+      ? TERAFONT_CHANDAN_MAP[ch]
+      : ch;
+  }
+
+  // Collapse half-consonant + aa-matra into full consonant (e.g. Q + F -> ષ, e + F -> ભ)
+  out = out.replace(/\u0ACD\u0ABE/g, "");
+
+  // Independent vowel combinations built from અ (V)
+  out = out
+    .replace(/અા/g, "આ")
+    .replace(/આે/g, "ઓ")
+    .replace(/આૈ/g, "ઔ")
+    .replace(/અે/g, "એ")
+    .replace(/અૈ/g, "ઐ")
+    .replace(/અો/g, "ઓ")
+    .replace(/અૌ/g, "ઔ");
+
+  // Combine stacked matra strokes
+  out = out
+    .replace(/ાે/g, "ો")
+    .replace(/ાૈ/g, "ૌ")
+    .replace(/ેે/g, "ૈ");
+
+  // Move pre-base short-i after the following consonant cluster
+  const clusterRe = "((?:[\\u0A95-\\u0AB9]\\u0ACD)*[\\u0A95-\\u0AB9])";
+  out = out.replace(new RegExp(`\\uE100${clusterRe}`, "g"), "$1િ");
+  out = out.replace(new RegExp(`\\uE101${clusterRe}`, "g"), "$1િં");
+  out = out.replace(/\uE100/g, "િ").replace(/\uE101/g, "િં");
+
+  // Move reph before the preceding consonant cluster + matras
+  const syllWithMarks = "((?:[\\u0A95-\\u0AB9]\\u0ACD)*[\\u0A95-\\u0AB9][\\u0ABE-\\u0ACD]*)";
+  out = out.replace(new RegExp(`${syllWithMarks}\\uE102`, "g"), "ર્$1");
+  out = out.replace(new RegExp(`${syllWithMarks}\\uE103`, "g"), "ર્$1ં");
+  out = out.replace(/\uE102/g, "ર્").replace(/\uE103/g, "ર્ં");
+
+  return out.normalize("NFC");
+}
+
+function isLikelyTerafontToken(token) {
+  if (!token || /[\u0A80-\u0AFF]/.test(token)) return false;
+  // Pure clean English words (all lowercase/TitleCase with vowels and no weird symbols/digits inside)
+  if (/^[A-Za-z]+$/.test(token) && token.length >= 2) {
+    const hasWeirdCaps = /[a-z][A-Z]/.test(token) || (token === token.toUpperCase() && token.length >= 3 && !/^(PDF|DOCX|NOC|TDS|RTGS|NEFT|UPI|PAN|GST|FSI|BU|NA|TP|FP)$/.test(token));
+    const noVowel = token.length >= 4 && !/[aeiouyAEIOUY]/.test(token);
+    if (!hasWeirdCaps && !noVowel) return false;
+  }
+  if (/^[0-9.,:/\-₹$%]+$/.test(token)) return false;
+  return /[A-Za-z\[\]{}\\^~`_!@#$%&*()+|,./?<>]/.test(token);
+}
+
+function convertMixedLineFromTerafont(line, convertAllNonGuj) {
+  if (!line) return "";
+  if (convertAllNonGuj) {
+    // Convert contiguous non-Gujarati chunks so existing Unicode Gujarati stays untouched
+    return line.replace(/[^\u0A80-\u0AFF]+/g, (chunk) => convertTerafontChandanToUnicode(chunk));
+  }
+  return line
+    .split(/(\s+)/)
+    .map((part) => {
+      if (!part || /^\s+$/.test(part) || /[\u0A80-\u0AFF]/.test(part)) return part;
+      return isLikelyTerafontToken(part) ? convertTerafontChandanToUnicode(part) : part;
+    })
+    .join("");
+}
 
 const UNICODE_GUJ_FONT_MARKERS = [
   "shruti", "nirmala", "noto", "kohinoor", "lohit", "mangal",
@@ -429,7 +695,14 @@ export function analyzeFontHealth(filename, fileType, totalPages, rawText, fonts
 /**
  * Extract structured paragraph blocks from a PDF using PDF.js.
  */
-export async function extractPdfBlocks(arrayBuffer, filename, pdfjsLib, stripHeadersFooters = true) {
+export async function extractPdfBlocks(
+  arrayBuffer,
+  filename,
+  pdfjsLib,
+  stripHeadersFooters = true,
+  terafontMode = "auto"
+) {
+  const fonts = extractPdfBaseFonts(arrayBuffer);
   const loadingTask = pdfjsLib.getDocument({
     data: new Uint8Array(arrayBuffer),
     useSystemFonts: true,
@@ -437,7 +710,6 @@ export async function extractPdfBlocks(arrayBuffer, filename, pdfjsLib, stripHea
   });
   const pdfDoc = await loadingTask.promise;
   const totalPages = pdfDoc.numPages;
-  const fonts = extractPdfBaseFonts(arrayBuffer);
   const rawPages = [];
   const allRawParts = [];
 
@@ -561,7 +833,19 @@ export async function extractPdfBlocks(arrayBuffer, filename, pdfjsLib, stripHea
   }
 
   const repeatThreshold = totalPages >= 3 ? Math.max(3, Math.floor(totalPages * 0.35)) : 9999;
+  const preFontReport = analyzeFontHealth(filename, "pdf", totalPages, allRawParts.join("\n"), fonts);
+
+  // Detect if PDF uses Terafont Chandan (by font name or legacy Terafont detection)
+  const lowerFonts = Array.from(fonts).join(" ").toLowerCase();
+  const hasTerafontName = lowerFonts.includes("terafont") || lowerFonts.includes("chandan");
+  const shouldConvertTerafont =
+    terafontMode === "force" ||
+    (terafontMode === "auto" && (hasTerafontName || preFontReport.status === "legacy_font_suspected"));
+
+  const convertAllNonGuj = hasTerafontName && !/arial|times|calibri|helvetica/i.test(lowerFonts);
+
   const filtered = [];
+  const convertedParts = [];
   for (const pageItems of rawPages) {
     for (const item of pageItems) {
       const isEdge = item.y0 < item.pHeight * 0.10 || item.y1 > item.pHeight * 0.90;
@@ -571,7 +855,11 @@ export async function extractPdfBlocks(arrayBuffer, filename, pdfjsLib, stripHea
           continue;
         }
       }
-      filtered.push(item);
+      const finalText = shouldConvertTerafont
+        ? normalizeText(convertMixedLineFromTerafont(item.text, convertAllNonGuj))
+        : item.text;
+      convertedParts.push(finalText);
+      filtered.push({ ...item, text: finalText });
     }
   }
 
@@ -608,7 +896,19 @@ export async function extractPdfBlocks(arrayBuffer, filename, pdfjsLib, stripHea
     prevItem = item;
   }
 
-  const fontReport = analyzeFontHealth(filename, "pdf", totalPages, allRawParts.join("\n"), fonts);
+  let fontReport = preFontReport;
+  if (shouldConvertTerafont) {
+    const postText = convertedParts.join("\n");
+    const postGuj = (postText.match(/[\u0A80-\u0AFF]/g) || []).length;
+    if (postGuj >= 20) {
+      fontReport = {
+        ...preFontReport,
+        gujarati_chars: postGuj,
+        status: "unicode_ok",
+        message: `Terafont Chandan legacy font converted to Unicode Gujarati (${postGuj.toLocaleString()} Gujarati chars across ${totalPages} pages).`,
+      };
+    }
+  }
   return { blocks: merged, fontReport };
 }
 
@@ -621,15 +921,29 @@ function decodeXmlEntities(str) {
     .replace(/&apos;/g, "'");
 }
 
-function extractParagraphTextFromXmlFragment(xmlFrag) {
-  const withBreaks = xmlFrag
-    .replace(/<w:br\b[^>]*\/>/g, "\n")
-    .replace(/<w:tab\b[^>]*\/>/g, " ");
+function extractParagraphTextFromXmlFragment(xmlFrag, forceTerafont = false, docHasTerafont = false) {
   const pieces = [];
-  const tRe = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g;
-  let m;
-  while ((m = tRe.exec(withBreaks)) !== null) {
-    pieces.push(decodeXmlEntities(m[1]));
+  const runRe = /<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g;
+  let rm;
+  while ((rm = runRe.exec(xmlFrag)) !== null) {
+    const runXml = rm[1];
+    const isTeraRun =
+      forceTerafont ||
+      /terafont|chandan/i.test(runXml) ||
+      (docHasTerafont && !/times|calibri|arial|shruti|nirmala/i.test(runXml) && !/<w:rFonts\b/.test(runXml));
+
+    const withBreaks = runXml
+      .replace(/<w:br\b[^>]*\/>/g, "\n")
+      .replace(/<w:tab\b[^>]*\/>/g, " ");
+    const tRe = /<w:t\b[^>]*>([\s\S]*?)<\/w:t>/g;
+    let tm;
+    let runText = "";
+    while ((tm = tRe.exec(withBreaks)) !== null) {
+      runText += decodeXmlEntities(tm[1]);
+    }
+    if (runText) {
+      pieces.push(isTeraRun ? convertTerafontChandanToUnicode(runText) : runText);
+    }
   }
   return normalizeText(pieces.join(""));
 }
@@ -638,13 +952,18 @@ function extractParagraphTextFromXmlFragment(xmlFrag) {
  * Extract ordered paragraphs and table rows from a DOCX ArrayBuffer using JSZip,
  * preserving exact Word page numbers via rendered/explicit page breaks.
  */
-export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib) {
+export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib, terafontMode = "auto") {
   const zip = await JSZipLib.loadAsync(arrayBuffer);
   const docFile = zip.file("word/document.xml");
   if (!docFile) {
     throw new Error("Invalid .docx file: word/document.xml not found.");
   }
   const xmlText = await docFile.async("string");
+  const stylesXml = (await zip.file("word/styles.xml")?.async("string")) || "";
+  const docHasTerafont =
+    terafontMode !== "off" && /terafont|chandan/i.test(xmlText + "\n" + stylesXml);
+  const forceTerafont = terafontMode === "force";
+
   const blocks = [];
   const allParts = [];
 
@@ -665,7 +984,7 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib) {
       const hasRendered = /<w:lastRenderedPageBreak\b/.test(frag);
       const hasExplicit = /<w:br\b[^>]*w:type=["']page["']/.test(frag);
       const hasBreakBefore = /<w:pageBreakBefore\b(?![^>]*w:val=["'](?:false|0)["'])/.test(frag);
-      const txt = extractParagraphTextFromXmlFragment(frag);
+      const txt = extractParagraphTextFromXmlFragment(frag, forceTerafont, docHasTerafont);
 
       if (useRenderedBreaks) {
         if (hasRendered || (hasBreakBefore && !sawManualBreakInEmptyPara)) {
@@ -709,7 +1028,7 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib) {
           const pRe = /<w:p\b[^>]*>[\s\S]*?<\/w:p>/g;
           let pM;
           while ((pM = pRe.exec(tcM[1])) !== null) {
-            const pt = extractParagraphTextFromXmlFragment(pM[0]);
+            const pt = extractParagraphTextFromXmlFragment(pM[0], forceTerafont, docHasTerafont);
             if (pt) cellParas.push(pt);
           }
           const cellText = cellParas.join(" ").replace(/\n/g, " ").trim();
@@ -745,13 +1064,19 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib) {
   return { blocks, fontReport };
 }
 
-export async function extractDocument(arrayBuffer, filename, libs, stripHeadersFooters = true) {
+export async function extractDocument(
+  arrayBuffer,
+  filename,
+  libs,
+  stripHeadersFooters = true,
+  terafontMode = "auto"
+) {
   const lower = filename.toLowerCase();
   if (lower.endsWith(".docx")) {
-    return extractDocxBlocks(arrayBuffer, filename, libs.JSZip);
+    return extractDocxBlocks(arrayBuffer, filename, libs.JSZip, terafontMode);
   }
   if (lower.endsWith(".pdf")) {
-    return extractPdfBlocks(arrayBuffer, filename, libs.pdfjsLib, stripHeadersFooters);
+    return extractPdfBlocks(arrayBuffer, filename, libs.pdfjsLib, stripHeadersFooters, terafontMode);
   }
   throw new Error("Unsupported file format. Please select .pdf or .docx files.");
 }
@@ -978,10 +1303,11 @@ export async function compareDocuments(
   const started = performance.now();
   const stripHeaders = options.stripHeaders !== false;
   const ignoreDigitScript = Boolean(options.ignoreDigitScript);
+  const terafontMode = options.terafontMode || "auto";
 
   const [mRes, dRes] = await Promise.all([
-    extractDocument(masterBuffer, masterName, libs, stripHeaders),
-    extractDocument(draftBuffer, draftName, libs, stripHeaders),
+    extractDocument(masterBuffer, masterName, libs, stripHeaders, terafontMode),
+    extractDocument(draftBuffer, draftName, libs, stripHeaders, terafontMode),
   ]);
 
   const mBlocks = mRes.blocks;

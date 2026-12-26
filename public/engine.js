@@ -562,7 +562,8 @@ function extractParagraphTextFromXmlFragment(xmlFrag) {
 }
 
 /**
- * Extract ordered paragraphs and table rows from a DOCX ArrayBuffer using JSZip.
+ * Extract ordered paragraphs and table rows from a DOCX ArrayBuffer using JSZip,
+ * preserving exact Word page numbers via rendered/explicit page breaks.
  */
 export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib) {
   const zip = await JSZipLib.loadAsync(arrayBuffer);
@@ -577,24 +578,53 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib) {
   const bodyMatch = xmlText.match(/<w:body\b[^>]*>([\s\S]*?)<\/w:body>/);
   const bodyXml = bodyMatch ? bodyMatch[1] : xmlText;
 
-  // Walk top-level <w:p> and <w:tbl> elements cleanly
+  // Prefer Word's rendered page break markers when present (avoids double-counting alongside manual breaks)
+  const useRenderedBreaks = /<w:lastRenderedPageBreak\b/.test(bodyXml);
+  let currentPage = 1;
+  let sawManualBreakInEmptyPara = false;
+
   const topRe = /<w:(p|tbl)\b[^>]*>[\s\S]*?<\/w:\1>/g;
   let topMatch;
   while ((topMatch = topRe.exec(bodyXml)) !== null) {
     const tag = topMatch[1];
     const frag = topMatch[0];
     if (tag === "p") {
+      const hasRendered = /<w:lastRenderedPageBreak\b/.test(frag);
+      const hasExplicit = /<w:br\b[^>]*w:type=["']page["']/.test(frag);
+      const hasBreakBefore = /<w:pageBreakBefore\b(?![^>]*w:val=["'](?:false|0)["'])/.test(frag);
       const txt = extractParagraphTextFromXmlFragment(frag);
-      if (txt) {
-        allParts.push(txt);
-        blocks.push({
-          index: blocks.length,
-          page_label: "DOCX",
-          text: txt,
-          norm_key: normalizeForMatch(txt),
-        });
+
+      if (useRenderedBreaks) {
+        if (hasRendered || (hasBreakBefore && !sawManualBreakInEmptyPara)) {
+          currentPage++;
+        }
+        sawManualBreakInEmptyPara = hasExplicit && !txt;
+        if (txt) {
+          allParts.push(txt);
+          blocks.push({
+            index: blocks.length,
+            page_label: String(currentPage),
+            text: txt,
+            norm_key: normalizeForMatch(txt),
+          });
+        }
+      } else {
+        if (hasBreakBefore) currentPage++;
+        if (txt) {
+          allParts.push(txt);
+          blocks.push({
+            index: blocks.length,
+            page_label: String(currentPage),
+            text: txt,
+            norm_key: normalizeForMatch(txt),
+          });
+        }
+        if (hasExplicit) currentPage++;
       }
     } else if (tag === "tbl") {
+      if (useRenderedBreaks && /<w:lastRenderedPageBreak\b/.test(frag)) {
+        currentPage++;
+      }
       const trRe = /<w:tr\b[^>]*>([\s\S]*?)<\/w:tr>/g;
       let trM;
       while ((trM = trRe.exec(frag)) !== null) {
@@ -617,7 +647,7 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib) {
           allParts.push(rowTxt);
           blocks.push({
             index: blocks.length,
-            page_label: "DOCX",
+            page_label: String(currentPage),
             text: rowTxt,
             norm_key: normalizeForMatch(rowTxt),
           });
@@ -626,8 +656,19 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib) {
     }
   }
 
-  const estPages = Math.max(1, Math.floor(blocks.length / 18) + 1);
-  const fontReport = analyzeFontHealth(filename, "docx", estPages, allParts.join("\n"), new Set());
+  // Fallback estimate if the DOCX had zero page-break markers across many paragraphs
+  let totalPages = currentPage;
+  if (totalPages === 1 && blocks.length > 22) {
+    let charBudget = 0;
+    for (let i = 0; i < blocks.length; i++) {
+      const est = Math.max(1, Math.floor(charBudget / 1800) + 1);
+      blocks[i].page_label = `~${est}`;
+      charBudget += blocks[i].text.length + 80;
+      totalPages = Math.max(totalPages, est);
+    }
+  }
+
+  const fontReport = analyzeFontHealth(filename, "docx", totalPages, allParts.join("\n"), new Set());
   return { blocks, fontReport };
 }
 

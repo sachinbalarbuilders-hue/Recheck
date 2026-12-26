@@ -327,7 +327,7 @@ function renderReport(data) {
       .map(
         (w) => `
         <tr>
-          <td>p.${escapeHtml(w.master_page)} &rarr; p.${escapeHtml(w.draft_page)}</td>
+          <td><strong>Page ${escapeHtml(w.master_page)}</strong> &rarr; <strong>Page ${escapeHtml(w.draft_page)}</strong></td>
           <td><del class="diff-del">${escapeHtml(w.master)}</del></td>
           <td><ins class="diff-ins">${escapeHtml(w.draft)}</ins></td>
           <td>${escapeHtml(w.snippet)}</td>
@@ -390,11 +390,16 @@ function renderRows() {
       <tr class="${meta.rowClass}" id="diff-row-${r.row_id}">
         <td class="diff-meta-cell">
           <div class="tag ${meta.tagClass}">${escapeHtml(meta.label)}</div>
-          <div class="meta-pages">#${r.row_id} &middot; p.${escapeHtml(r.master_page)} &rarr; p.${escapeHtml(r.draft_page)}</div>
+          <div class="meta-pages">
+            <span class="page-pill">Orig Page ${escapeHtml(r.master_page)}</span>
+            <span class="page-arrow">&rarr;</span>
+            <span class="page-pill">Upd Page ${escapeHtml(r.draft_page)}</span>
+          </div>
+          <div class="meta-clause">Clause #${r.row_id}</div>
           <div class="meta-note">${escapeHtml(r.notes)}</div>
         </td>
-        <td class="diff-text-cell" lang="gu" data-label="Original Document (p.${escapeHtml(r.master_page)})">${r.master_html}</td>
-        <td class="diff-text-cell" lang="gu" data-label="Updated Document (p.${escapeHtml(r.draft_page)})">${r.draft_html}</td>
+        <td class="diff-text-cell" lang="gu" data-label="Original Document (Page ${escapeHtml(r.master_page)})">${r.master_html}</td>
+        <td class="diff-text-cell" lang="gu" data-label="Updated Document (Page ${escapeHtml(r.draft_page)})">${r.draft_html}</td>
       </tr>`;
     })
     .join("");

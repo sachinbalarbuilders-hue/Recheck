@@ -451,8 +451,31 @@ select {
 .tag-equal { color: var(--ins-text); }
 
 .meta-pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
   color: var(--text);
-  font-weight: 600;
+  font-weight: 700;
+  margin-bottom: 4px;
+}
+
+.page-pill {
+  background: #eceff4;
+  border: 1px solid #cfd6e0;
+  border-radius: 3px;
+  padding: 1px 5px;
+  font-size: 11.5px;
+}
+
+.page-arrow {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.meta-clause {
+  font-size: 11.5px;
+  color: var(--muted);
   margin-bottom: 3px;
 }
 

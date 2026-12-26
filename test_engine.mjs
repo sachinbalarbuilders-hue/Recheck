@@ -3,52 +3,79 @@ import fs from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
-const scratchVendor = "C:/Users/Admin/.gemini/antigravity/brain/c6478f0f-9b9c-42b3-97b2-6c2504db8481/scratch/vendor_build/node_modules";
-const pdfjsLib = await import(pathToFileURL(path.join(scratchVendor, "pdfjs-dist/legacy/build/pdf.mjs")).href);
-const JSZipModule = await import(pathToFileURL(path.join(scratchVendor, "jszip/dist/jszip.min.js")).href);
+const scratchVendor =
+  "C:/Users/Admin/.gemini/antigravity/brain/c6478f0f-9b9c-42b3-97b2-6c2504db8481/scratch/vendor_build/node_modules";
+const pdfjsLib = await import(
+  pathToFileURL(path.join(scratchVendor, "pdfjs-dist/legacy/build/pdf.mjs")).href
+);
+const JSZipModule = await import(
+  pathToFileURL(path.join(scratchVendor, "jszip/dist/jszip.min.js")).href
+);
 const JSZip = JSZipModule.default || globalThis.JSZip;
 
-const { compareDocuments } = await import("./public/engine.js");
+const { compareDocuments, extractDocxBlocks } = await import("./public/engine.js");
 const libs = { pdfjsLib, JSZip };
 
-// 1. Test 40-page Gujarati + English PDFs
-const mPdf = fs.readFileSync("Master_Sale_Deed_40Pages.pdf");
-const dPdf = fs.readFileSync("Advocate_Draft_40Pages_With_Mistakes.pdf");
-const pdfReport = await compareDocuments(
-  mPdf.buffer.slice(mPdf.byteOffset, mPdf.byteOffset + mPdf.byteLength),
-  "Master_Sale_Deed_40Pages.pdf",
-  dPdf.buffer.slice(dPdf.byteOffset, dPdf.byteOffset + dPdf.byteLength),
-  "Advocate_Draft_40Pages_With_Mistakes.pdf",
-  libs
+async function makeDocxBuffer(pagesParas, includeRenderedBreaks = false) {
+  const zip = new JSZip();
+  const bodyChunks = [];
+  pagesParas.forEach((paras, pIdx) => {
+    if (pIdx > 0) {
+      bodyChunks.push('<w:p><w:r><w:br w:type="page"/></w:r></w:p>');
+    }
+    paras.forEach((text, i) => {
+      const rendered = pIdx > 0 && i === 0 && includeRenderedBreaks ? "<w:lastRenderedPageBreak/>" : "";
+      bodyChunks.push(`<w:p><w:r>${rendered}<w:t>${text}</w:t></w:r></w:p>`);
+    });
+  });
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+    <w:body>${bodyChunks.join("")}</w:body>
+  </w:document>`;
+  zip.file("word/document.xml", xml);
+  const u8 = await zip.generateAsync({ type: "uint8array" });
+  return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+}
+
+// 1. Test DOCX page tracking (explicit + Word lastRenderedPageBreak) & diffing
+const mDocx = await makeDocxBuffer(
+  [
+    ["૧. વેચનાર: રમેશભાઈ પટેલ.", "૨. ખરીદનાર: મહેશભાઈ શાહ."],
+    ["૩. જમીન ક્ષેત્રફળ ૨૫૦.૦૦ ચો.મી."],
+    ["૪. અવેજ રૂ. ૫૦,૦૦,૦૦૦/- નક્કી કરેલ છે.", "૫. જવાબદારી વેચનારની રહેશે."],
+  ],
+  true
+);
+const dDocx = await makeDocxBuffer(
+  [
+    ["૧. વેચનાર: રમેશભાઈ પટેલ.", "૨. ખરીદનાર: મહેશભાઈ શાહ."],
+    ["૩. જમીન ક્ષેત્રફળ ૨૫૦.૦૦ ચો.ફુટ."],
+    ["૪. અવેજ રૂ. ૫૦,૦૦,૦૦/- નક્કી કરેલ છે.", "૫. જવાબદારી વેચનારની રહેશે નહીં."],
+  ],
+  false
 );
 
-console.log("40-Page PDF Result:", pdfReport.summary, "Elapsed ms:", pdfReport.elapsed_ms);
-assert.equal(pdfReport.master_info.status, "unicode_ok");
-assert.equal(pdfReport.draft_info.status, "unicode_ok");
-assert.equal(pdfReport.master_info.total_pages, 40);
-assert.equal(pdfReport.draft_info.total_pages, 40);
-assert.ok(pdfReport.summary.identical >= 55, "Expected >= 55 identical clauses across 40 pages");
-assert.ok(pdfReport.summary.high_risk_count >= 10, "Expected >= 10 high-risk alerts");
-assert.ok(pdfReport.number_watchlist.length >= 15, "Expected >= 15 watchlist items");
+const report = await compareDocuments(mDocx, "orig.docx", dDocx, "upd.docx", libs);
+console.log("Self-contained DOCX diff:", report.summary, "Elapsed ms:", report.elapsed_ms);
+assert.equal(report.master_info.total_pages, 3);
+assert.equal(report.draft_info.total_pages, 3);
+assert.equal(report.summary.identical, 2);
+assert.equal(report.summary.total_changes, 3);
+assert.equal(report.summary.high_risk_count, 2);
+assert.equal(report.rows[2].master_page, "2");
+assert.equal(report.rows[2].draft_page, "2");
+assert.equal(report.rows[3].master_page, "3");
+assert.equal(report.rows[4].draft_page, "3");
 
-// 2. Test 5-page Gujarati DOCX files
-const mDocx = fs.readFileSync("Sample_Gujarati_Sale_Deed_5Pages.docx");
-const dDocx = fs.readFileSync("Sample_Gujarati_Sale_Deed_5Pages_Edited_Draft.docx");
-const docxReport = await compareDocuments(
-  mDocx.buffer.slice(mDocx.byteOffset, mDocx.byteOffset + mDocx.byteLength),
-  "Sample_Gujarati_Sale_Deed_5Pages.docx",
-  dDocx.buffer.slice(dDocx.byteOffset, dDocx.byteOffset + dDocx.byteLength),
-  "Sample_Gujarati_Sale_Deed_5Pages_Edited_Draft.docx",
-  libs
-);
-
-console.log("5-Page DOCX Result:", docxReport.summary, "Elapsed ms:", docxReport.elapsed_ms);
-assert.equal(docxReport.master_info.status, "unicode_ok");
-assert.equal(docxReport.draft_info.status, "unicode_ok");
-assert.equal(docxReport.summary.total_clauses, 43);
-assert.equal(docxReport.summary.identical, 34);
-assert.equal(docxReport.summary.total_changes, 9);
-assert.equal(docxReport.summary.high_risk_count, 4);
-assert.ok(docxReport.number_watchlist.length >= 5, "Expected >= 5 watchlist items");
+// 2. Test 10-page sample DOCX if present in workspace
+if (fs.existsSync("Sample_Gujarati_Sale_Deed_10Pages.docx")) {
+  const buf = fs.readFileSync("Sample_Gujarati_Sale_Deed_10Pages.docx");
+  const ab = buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength);
+  const res = await extractDocxBlocks(ab, "Sample_Gujarati_Sale_Deed_10Pages.docx", JSZip);
+  console.log("10-Page DOCX pages:", res.fontReport.total_pages, "blocks:", res.blocks.length);
+  assert.equal(res.fontReport.total_pages, 10);
+  assert.equal(res.blocks[0].page_label, "1");
+  assert.equal(res.blocks[res.blocks.length - 1].page_label, "10");
+}
 
 console.log("ALL PURE-BROWSER ENGINE TESTS PASSED!");

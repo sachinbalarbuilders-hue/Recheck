@@ -1,0 +1,12 @@
+# Exclude local Python/test/sample files from Vercel static deployment
+*.py
+*.pyc
+*.pdf
+*.docx
+*.bat
+/test_engine.mjs
+__pycache__/
+masters/
+static/
+templates/
+.git/

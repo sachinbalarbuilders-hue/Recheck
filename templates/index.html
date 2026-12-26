@@ -1,0 +1,146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Document Recheck</title>
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='8' fill='%2324292f'/%3E%3Cpath d='M20 33l8 8 16-18' stroke='%23fff' stroke-width='6' fill='none' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E">
+  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+  <header class="header-bar">
+    <div class="header-inner">
+      <div class="title-wrap">
+        <strong>Document Recheck</strong>
+        <span class="title-sep">|</span>
+        <span class="title-sub">Gujarati &amp; English Draft Comparison</span>
+      </div>
+      <div class="lan-box" title="Open on iPhone/iPad Safari on the same office Wi-Fi">
+        <span class="lan-label">iOS / Wi-Fi:</span>
+        <code id="lanUrlText">{{ lan_url }}</code>
+        <button type="button" id="copyLanBtn" class="btn btn-sm">Copy</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="page">
+    <!-- Classic Compact Input Panel -->
+    <section class="panel" id="uploadPanel">
+      <form id="compareForm" novalidate>
+        <div class="input-grid">
+          <!-- Master File -->
+          <div class="input-pane">
+            <div class="pane-title">Master Sale Deed <span class="fmt-note">(.pdf / .docx)</span></div>
+
+            <div class="saved-wrap" id="savedMasterWrap" {% if not saved_masters %}style="display:none;"{% endif %}>
+              <label class="field-lbl" for="savedMasterSelect">Saved Master:</label>
+              <div class="saved-row">
+                <select id="savedMasterSelect" name="saved_master">
+                  <option value="">Select saved template or upload file below</option>
+                  {% for m in saved_masters %}
+                  <option value="{{ m.filename }}">{{ m.filename }} ({{ m.size_kb }} KB)</option>
+                  {% endfor %}
+                </select>
+                <button type="button" id="deleteMasterBtn" class="btn btn-sm btn-danger" style="display:none;">Delete</button>
+              </div>
+            </div>
+
+            <label class="file-row" id="masterDropzone" for="masterFile">
+              <input type="file" id="masterFile" name="master_file" accept=".pdf,.docx">
+              <span class="btn">Browse Master File</span>
+              <span class="file-name" id="masterFileName">No file selected (or drop file here)</span>
+            </label>
+
+            <div class="opts-col">
+              <label class="chk">
+                <input type="checkbox" id="saveMasterChk" name="save_master" value="true">
+                <span>Save Master for reuse</span>
+              </label>
+              <input type="text" id="saveMasterName" name="save_master_name" class="text-input" placeholder="Template name (e.g. Master_Guj_Flat)" style="display:none;">
+            </div>
+          </div>
+
+          <!-- Advocate Draft File -->
+          <div class="input-pane">
+            <div class="pane-title">Advocate Draft <span class="fmt-note">(.pdf / .docx)</span></div>
+
+            <label class="file-row" id="draftDropzone" for="draftFile">
+              <input type="file" id="draftFile" name="draft_file" accept=".pdf,.docx">
+              <span class="btn">Browse Advocate File</span>
+              <span class="file-name" id="draftFileName">No file selected (or drop file here)</span>
+            </label>
+
+            <div class="opts-col">
+              <label class="chk">
+                <input type="checkbox" id="stripHeadersChk" name="strip_headers" value="true" checked>
+                <span>Ignore repeating headers, footers &amp; page numbers</span>
+              </label>
+              <label class="chk">
+                <input type="checkbox" id="ignoreDigitScriptChk" name="ignore_digit_script" value="true">
+                <span>Treat Gujarati (૧૨૩) and English (123) digits as equal</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <div class="submit-bar">
+          <button type="submit" id="compareBtn" class="btn btn-primary">Compare Master vs. Advocate Draft</button>
+          <span id="statusText" class="status-msg">Offline local check — files stay on this computer.</span>
+        </div>
+      </form>
+    </section>
+
+    <div id="errorBanner" class="error-box" role="alert" style="display:none;"></div>
+
+    <section id="resultsSection" style="display:none;">
+      <div id="fontDiagnostics" class="diag-strip"></div>
+
+      <div class="summary-bar" id="scorecardGrid"></div>
+
+      <!-- Changed Numbers & Amounts Table -->
+      <section class="panel" id="watchlistCard" style="display:none;">
+        <div class="panel-head">
+          <div>
+            <strong>Changed Numbers, Amounts &amp; Survey Codes (<span id="watchlistCount">0</span>)</strong>
+          </div>
+          <button type="button" id="toggleWatchlistBtn" class="btn btn-sm">Hide</button>
+        </div>
+        <div class="table-wrap" id="watchlistBody">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:110px;">Page</th>
+                <th style="width:160px;">Master</th>
+                <th style="width:160px;">Advocate Draft</th>
+                <th>Context</th>
+                <th style="width:70px;"></th>
+              </tr>
+            </thead>
+            <tbody id="watchlistTbody"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Filter & Export Bar -->
+      <section class="filter-bar">
+        <div class="tabs" id="filterPills">
+          <button type="button" class="tab active" data-filter="changes">Changes Only (<span id="cntChanges">0</span>)</button>
+          <button type="button" class="tab" data-filter="alerts">Clause Alerts (<span id="cntAlerts">0</span>)</button>
+          <button type="button" class="tab" data-filter="data">Data / Numbers (<span id="cntData">0</span>)</button>
+          <button type="button" class="tab" data-filter="all">All Clauses (<span id="cntAll">0</span>)</button>
+        </div>
+        <div class="filter-right">
+          <input type="search" id="searchInput" class="search-input" placeholder="Find word or number…">
+          <button type="button" id="exportHtmlBtn" class="btn btn-sm">Export HTML</button>
+          <button type="button" id="printBtn" class="btn btn-sm">Print / PDF</button>
+        </div>
+      </section>
+
+      <!-- Document Side-by-Side Comparison -->
+      <section class="diff-table-wrap" id="diffList"></section>
+    </section>
+  </main>
+
+  <script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

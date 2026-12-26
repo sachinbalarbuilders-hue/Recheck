@@ -22,7 +22,6 @@ const TERAFONT_CHANDAN_MAP = {
   "\u00FE": "૨",
   "#": "૩",
   "$": "૪",
-  "%": "૫",
   "&": "૬",
   "*": "૭",
   "(": "૮",
@@ -66,6 +65,7 @@ const TERAFONT_CHANDAN_MAP = {
   "k": "ઋ",
 
   // Half consonants (collapse ્ + ા -> full consonant in post-pass)
+  "%": "પ્",
   "1": "ક્ષ્",
   ":": "સ્",
   "<": "લ્",
@@ -85,7 +85,7 @@ const TERAFONT_CHANDAN_MAP = {
   "-": "ઢ",
   "/": "ળ",
   "0": "ડ",
-  "3": "ધ",
+  "3": "ઘ",
   "5": "પ",
   "6": "ણ",
   "7": "જ્ઞ",
@@ -109,7 +109,7 @@ const TERAFONT_CHANDAN_MAP = {
   "S": "ક",
   "T": "ત",
   "U": "ગ",
-  "W": "ઘ",
+  "W": "ધ",
   "X": "શ",
   "Y": "થ",
   "Z": "ર",
@@ -118,7 +118,7 @@ const TERAFONT_CHANDAN_MAP = {
   "h": "ઝ",
   "i": "ટ",
   "j": "ઠ",
-  "n": "ધ",
+  "n": "દ્ય",
   "r": "ર",
   "w": "દ",
   "y": "શ",
@@ -190,7 +190,7 @@ const TERAFONT_CHANDAN_MAP = {
   "\u00E4": "દ્વ",
   "\u00E5": "દ્દ",
   "\u00CF": "દૃ",
-  "\u00D0": "દ્ય",
+  "\u00D0": "ધ્ય",
   "\u00D2": "જિ",
   "\u00D3": "ક્ષ્ય",
   "\u00D4": "જા",
@@ -259,6 +259,21 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
 
   // Move ra-kar (્ર) placed after vowel matras back onto the consonant (e.g. ગે્ર -> ગ્રે)
   out = out.replace(/([\u0A95-\u0AB9])([\u0ABE-\u0ACC]+)\u0ACD\u0AB0/g, "$1\u0ACD\u0AB0$2");
+
+  // Fix anusvara typed before vowel matra (e.g. જેનંુ -> જેનું)
+  out = out.replace(/([\u0A81-\u0A83])([\u0ABE-\u0ACC\u0AC5\u0AC9]+)/g, "$2$1");
+
+  // Convert visual letter lookalikes પ (5) / ર (Z) to digits ૫ / ૨ when directly inside numeric sequences
+  for (let pass = 0; pass < 3; pass++) {
+    out = out
+      .replace(/(?<=[\u0AE6-\u0AEF][.,]?)[પ]/g, "૫")
+      .replace(/[પ](?=[.,]?[\u0AE6-\u0AEF])/g, "૫")
+      .replace(/(?<=[\u0AE6-\u0AEF][.,]?)[ર]/g, "૨")
+      .replace(/[ર](?=[.,]?[\u0AE6-\u0AEF])/g, "૨");
+  }
+
+  // Collapse visual double single-quote '' into "
+  out = out.replace(/''/g, '"');
 
   // Move reph before the preceding consonant cluster + matras
   const syllWithMarks = "((?:[\\u0A95-\\u0AB9]\\u0ACD)*[\\u0A95-\\u0AB9][\\u0ABE-\\u0ACD]*)";

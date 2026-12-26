@@ -173,23 +173,87 @@ select {
   margin-top: 10px;
   display: flex;
   flex-wrap: wrap;
-  gap: 18px;
+  gap: 12px 20px;
+}
+
+.opt-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
 }
 
 .chk {
   display: flex;
-  align-items: flex-start;
+  align-items: center;
   gap: 7px;
   font-size: 13px;
   cursor: pointer;
 }
 
 .chk input {
-  margin-top: 2px;
+  margin: 0;
   width: 15px;
   height: 15px;
   flex-shrink: 0;
   accent-color: var(--accent);
+}
+
+.opt-tip {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.tip-btn {
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border-radius: 50%;
+  border: 1px solid #999999;
+  background: var(--subtle);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1;
+  cursor: help;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tip-btn:hover,
+.tip-btn:focus-visible,
+.opt-tip.is-open .tip-btn {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  outline: none;
+}
+
+.tip-popup {
+  display: none;
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  width: 265px;
+  max-width: calc(100vw - 32px);
+  padding: 8px 10px;
+  background: #ffffff;
+  color: var(--text);
+  border: 1px solid #888888;
+  border-radius: 3px;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.14);
+  font-size: 12px;
+  font-weight: 400;
+  line-height: 1.45;
+  z-index: 40;
+  white-space: normal;
+}
+
+.opt-tip:hover .tip-popup,
+.opt-tip:focus-within .tip-popup,
+.opt-tip.is-open .tip-popup {
+  display: block;
 }
 
 .submit-bar {

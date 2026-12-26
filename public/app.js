@@ -85,6 +85,58 @@ function wireDropzone(dropzoneEl, onFileSelected) {
 window.addEventListener("dragover", (e) => e.preventDefault());
 window.addEventListener("drop", (e) => e.preventDefault());
 
+function clampTooltipPopup(tipEl) {
+  const popup = tipEl.querySelector(".tip-popup");
+  if (!popup) return;
+  popup.style.left = "0px";
+  popup.style.right = "auto";
+  const rect = popup.getBoundingClientRect();
+  if (rect.right > window.innerWidth - 12) {
+    popup.style.left = "auto";
+    popup.style.right = "0px";
+  }
+}
+
+document.querySelectorAll(".opt-tip").forEach((tipEl) => {
+  const btn = tipEl.querySelector(".tip-btn");
+  if (!btn) return;
+  const syncExpanded = (open) => {
+    tipEl.classList.toggle("is-open", open);
+    btn.setAttribute("aria-expanded", String(open));
+    if (open) clampTooltipPopup(tipEl);
+  };
+  tipEl.addEventListener("mouseenter", () => clampTooltipPopup(tipEl));
+  btn.addEventListener("focus", () => clampTooltipPopup(tipEl));
+  btn.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const next = !tipEl.classList.contains("is-open");
+    document.querySelectorAll(".opt-tip.is-open").forEach((other) => {
+      other.classList.remove("is-open");
+      other.querySelector(".tip-btn")?.setAttribute("aria-expanded", "false");
+    });
+    syncExpanded(next);
+  });
+});
+
+document.addEventListener("click", (e) => {
+  if (!e.target.closest(".opt-tip")) {
+    document.querySelectorAll(".opt-tip.is-open").forEach((tip) => {
+      tip.classList.remove("is-open");
+      tip.querySelector(".tip-btn")?.setAttribute("aria-expanded", "false");
+    });
+  }
+});
+
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    document.querySelectorAll(".opt-tip.is-open").forEach((tip) => {
+      tip.classList.remove("is-open");
+      tip.querySelector(".tip-btn")?.setAttribute("aria-expanded", "false");
+    });
+  }
+});
+
 masterFileInput.addEventListener("change", () => {
   const f = masterFileInput.files[0] || null;
   droppedMasterFile = null;

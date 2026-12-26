@@ -43,18 +43,36 @@
         </div>
 
         <div class="opts-row">
-          <label class="chk">
-            <input type="checkbox" id="stripHeadersChk" checked>
-            <span>Ignore repeating headers, footers &amp; page numbers</span>
-          </label>
-          <label class="chk">
-            <input type="checkbox" id="ignoreDigitScriptChk">
-            <span>Treat Gujarati (૧૨૩) and English (123) digits as equal</span>
-          </label>
-          <label class="chk">
-            <input type="checkbox" id="terafontAutoChk" checked>
-            <span>Auto-convert Terafont (Chandan / Varun) legacy font</span>
-          </label>
+          <div class="opt-item">
+            <label class="chk">
+              <input type="checkbox" id="stripHeadersChk" checked>
+              <span>Ignore repeating headers, footers &amp; page numbers</span>
+            </label>
+            <span class="opt-tip">
+              <button type="button" class="tip-btn" aria-label="About ignoring repeating headers, footers and page numbers" aria-expanded="false">?</button>
+              <span class="tip-popup" role="tooltip">Skips repeating headers, footers, and page numbers on 3+ page PDFs so adding lines on an early page does not shift later pages into false changes.</span>
+            </span>
+          </div>
+          <div class="opt-item">
+            <label class="chk">
+              <input type="checkbox" id="ignoreDigitScriptChk">
+              <span>Treat Gujarati (૧૨૩) and English (123) digits as equal</span>
+            </label>
+            <span class="opt-tip">
+              <button type="button" class="tip-btn" aria-label="About treating Gujarati and English digits as equal" aria-expanded="false">?</button>
+              <span class="tip-popup" role="tooltip">Off: flags 123 vs ૧૨૩ as a change. On: treats Gujarati and English digits as identical and only flags actual value changes (e.g. 123 &rarr; 124).</span>
+            </span>
+          </div>
+          <div class="opt-item">
+            <label class="chk">
+              <input type="checkbox" id="terafontAutoChk" checked>
+              <span>Auto-convert Terafont (Chandan / Varun) legacy font</span>
+            </label>
+            <span class="opt-tip">
+              <button type="button" class="tip-btn" aria-label="About Terafont legacy font auto-conversion" aria-expanded="false">?</button>
+              <span class="tip-popup" role="tooltip">Converts legacy Terafont Chandan and Varun Gujarati text into readable Unicode Gujarati before comparing. Uncheck only if an English file is wrongly detected as Terafont.</span>
+            </span>
+          </div>
         </div>
 
         <div class="submit-bar">

@@ -228,4 +228,92 @@ assert.equal(pdfReport.rows[0].master_text, "વેચાણ દસ્તાવ�
 assert.equal(pdfReport.rows[0].draft_text, "વેચાણ દસ્તાવેજ મોજે ગામ વટાર ક્ષેત્રફળ ૧૩૪૭૮૯૦ ૫૪,૦૦,૦૦૦");
 assert.equal(pdfReport.summary.total_changes, 1);
 
+// 9. Test Multi-Column & Table Cell Grouping (#3)
+function makePlacedPdf(drawOps) {
+  const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const lines = drawOps.map(
+    (op) => `BT /F1 ${op.fs || 12} Tf 1 0 0 1 ${op.x} ${op.y} Tm (${esc(op.text)}) Tj ET`
+  );
+  const streamBody = lines.join("\n") + "\n";
+  const objs = [
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+    "4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
+    `5 0 obj << /Length ${Buffer.byteLength(streamBody, "latin1")} >> stream\n${streamBody}endstream endobj\n`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const o of objs) {
+    offsets.push(Buffer.byteLength(pdf, "latin1"));
+    pdf += o;
+  }
+  const xrefOff = Buffer.byteLength(pdf, "latin1");
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) {
+    pdf += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+  }
+  pdf += `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOff}\n%%EOF\n`;
+  const u8 = new Uint8Array(Buffer.from(pdf, "latin1"));
+  return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+}
+
+// 9a. 3-column table with header split, wrapped row 3 cell 3, and cell-tight diff rect
+const tblOrig = makePlacedPdf([
+  { x: 72, y: 740, text: "Payment schedule details are below" },
+  { x: 72, y: 710, text: "No." }, { x: 140, y: 710, text: "Percent" }, { x: 240, y: 710, text: "Stage Description" },
+  { x: 72, y: 690, text: "1." }, { x: 165, y: 690, text: "30%" }, { x: 240, y: 690, text: "On execution of sale agreement" },
+  { x: 72, y: 670, text: "2." }, { x: 165, y: 670, text: "100%" }, { x: 240, y: 670, text: "Balance amount before final deed" },
+  { x: 240, y: 654, text: "registration and possession handover." },
+  { x: 72, y: 625, text: "4. Final clause after payment schedule." },
+]);
+const tblUpd = makePlacedPdf([
+  { x: 72, y: 740, text: "Payment schedule details are below" },
+  { x: 72, y: 710, text: "No." }, { x: 140, y: 710, text: "Percent" }, { x: 240, y: 710, text: "Stage Description" },
+  { x: 72, y: 690, text: "1." }, { x: 165, y: 690, text: "35%" }, { x: 240, y: 690, text: "On execution of sale agreement" },
+  { x: 72, y: 670, text: "2." }, { x: 165, y: 670, text: "100%" }, { x: 240, y: 670, text: "Balance amount before final deed" },
+  { x: 240, y: 654, text: "registration and possession handover." },
+  { x: 72, y: 625, text: "4. Final clause after payment schedule." },
+]);
+const tblReport = await compareDocuments(tblOrig, "t1.pdf", tblUpd, "t2.pdf", libs);
+assert.equal(tblReport.rows[1].master_text, "No. | Percent | Stage Description");
+assert.equal(tblReport.rows[2].master_text, "1. | 30% | On execution of sale agreement");
+assert.equal(tblReport.rows[2].draft_text, "1. | 35% | On execution of sale agreement");
+assert.equal(tblReport.rows[3].master_text, "2. | 100% | Balance amount before final deed registration and possession handover.");
+assert.equal(tblReport.rows[4].master_text, "4. Final clause after payment schedule.");
+assert.equal(tblReport.summary.total_changes, 1);
+assert.ok(tblReport.rows[2].draft_diff_rects[0].x >= 0.24 && tblReport.rows[2].draft_diff_rects[0].w < 0.12);
+
+// 9b. 2-column staggered-baseline prose columns (6pt staggered baselines) stay un-interleaved + North/South schedule rows stay separate
+const stgPdf = makePlacedPdf([
+  { x: 60, y: 740, text: "First party executes this sale deed in favor" },
+  { x: 330, y: 734, text: "Second party agrees to purchase the plot and" },
+  { x: 60, y: 722, text: "of the purchaser with full title guarantee." },
+  { x: 330, y: 716, text: "pay all stamp duty charges on registration." },
+  { x: 60, y: 680, text: "North" }, { x: 140, y: 680, text: ": Survey No. 2411." },
+  { x: 60, y: 662, text: "South" }, { x: 140, y: 662, text: ": Village boundary road." },
+]);
+const { extractPdfBlocks } = await import("./public/engine.js");
+const stgRes = await extractPdfBlocks(stgPdf, "staggered.pdf", pdfjsLib, true, "auto");
+assert.equal(stgRes.blocks.length, 4);
+assert.equal(stgRes.blocks[0].text, "First party executes this sale deed in favor of the purchaser with full title guarantee.");
+assert.equal(stgRes.blocks[1].text, "Second party agrees to purchase the plot and pay all stamp duty charges on registration.");
+assert.equal(stgRes.blocks[2].text, "North : Survey No. 2411.");
+assert.equal(stgRes.blocks[3].text, "South : Village boundary road.");
+
+// 9c. Gujarati abbreviation mid-sentence line wrap stays merged
+const abbrPdf = makeSinglePagePdf(
+  "BAAAAA+KAP001",
+  "DMH[ UFD J8FZ4 TFP JF5L4 ÒP"
+);
+const abbrWrapPdf = makePlacedPdf([
+  { x: 72, y: 700, text: "Property at Village Vatar, Tal. Vapi, Dist." },
+  { x: 72, y: 684, text: "Valsad bearing survey no. 648 admeasuring" },
+  { x: 72, y: 668, text: "167.32 sq.mt. total area and SBI M.C.L.R." },
+  { x: 72, y: 652, text: "+ 2% annual interest rate." },
+]);
+const abbrRes = await extractPdfBlocks(abbrWrapPdf, "abbr.pdf", pdfjsLib, true, "auto");
+assert.equal(abbrRes.blocks.length, 1);
+assert.match(abbrRes.blocks[0].text, /Dist\. Valsad .* admeasuring 167\.32 sq\.mt\. .* M\.C\.L\.R\. \+ 2%/);
+
 console.log("ALL PURE-BROWSER ENGINE TESTS PASSED!");

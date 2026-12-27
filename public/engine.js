@@ -968,8 +968,8 @@ function finalizeLegacyGujarati(rawOut, convertVisualDigits = false) {
       )
       .replace(/(ઉ\.આ\.વ\.\s*)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
       .replace(/([\u0AE6-\u0AEF]\/)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
-      .replace(/(^|[.\n]\s*)ર\.(?=\s)/g, "$1૨.")
-      .replace(/(^|[.\n]\s*)પ\.(?=\s)/g, "$1૫.")
+      .replace(/(^|[.\n]\s*)ર\.(?=\s|$)/g, "$1૨.")
+      .replace(/(^|[.\n]\s*)પ\.(?=\s|$)/g, "$1૫.")
       .replace(/([-\u2013])ર(?=\s|$|[.,)])/g, "$1૨")
       .replace(/([-\u2013])પ(?=\s|$|[.,)])/g, "$1૫");
   }
@@ -1062,7 +1062,7 @@ const CRITICAL_LEGAL_TOKENS = new Set([
 
 const PAGE_NUM_RE = /^(?:[-–—•|\[\]()]*\s*)?(?:(?:page|pg\.?|p\.?|પાન|પૃષ્ઠ|પાના)\s*(?:no\.?|નં\.?|નંબર)?\s*[:.\-]?\s*)?[0-9\u0AE6-\u0AEF]{1,4}(?:\s*(?:of|\/|માંથી)\s*[0-9\u0AE6-\u0AEF]{1,4})?(?:\s*[-–—•|\[\]()]*)$/i;
 
-const CLAUSE_START_RE = /^(?:\(?\s*(?:[0-9\u0AE6-\u0AEF]{1,3}|[a-zA-Z]|[અ-હ])\s*[.)\]:]|•|▪|►|SCHEDULE|ANNEXURE|પરિશિષ્ટ|ચતુઃસીમા|નોંધ)/i;
+const CLAUSE_START_RE = /^(?:\(?\s*[0-9\u0AE6-\u0AEF]{1,3}\s*[.)\]:](?![0-9\u0AE6-\u0AEF])|\(?\s*(?:[a-zA-Z]|[અ-હ])\s*[.)\]:]|•|▪|►|SCHEDULE|ANNEXURE|પરિશિષ્ટ|ચતુઃસીમા|નોંધ)/i;
 
 const TOKEN_RE = /[₹$]?\s*[0-9\u0AE6-\u0AEF]+(?:[.,:/\-][0-9\u0AE6-\u0AEF]+)*(?:\/-)?|[\u0A80-\u0AFF\u200C\u200D]+(?:[.\-/][\u0A80-\u0AFF\u200C\u0AE6-\u0AEF0-9]+)*|[A-Za-z0-9]+(?:['’.\-/][A-Za-z0-9]+)*|[^\s]/gu;
 
@@ -1282,12 +1282,17 @@ export function sequenceSimilarity(a, b) {
   return (2 * matches) / lenSum;
 }
 
+const TRAILING_ABBR_RE =
+  /(?:^|[\s,(])(?:તા|જી|જિ|નં|અનુ|રૂ|રૂા|ચો|મી|ફુ|ફૂ|કિ|મિ|સે|હે|પૃ|પા|સ્વ|શ્રી|પ્ર|No|Sr|Dr|Mr|Mrs|Ms|St|Ltd|Pvt|Co|Sq|Mt|Ft|Rs|Ref|dt|Dist|Tal|Vill|Nr|Opp|Sec)\.$|(?:[\u0A80-\u0AFFA-Za-z]{1,3}\.){2,}$/i;
+
 function shouldMergeContinuation(prevText, nextText) {
   const p = prevText.trimEnd();
   const n = nextText.trimStart();
   if (p.length < 25 || !n) return false;
   const lastChar = p[p.length - 1];
-  if (".।॥:;?!)\"'”".includes(lastChar)) return false;
+  if (".।॥:;?!)\"'”".includes(lastChar)) {
+    if (lastChar !== "." || !TRAILING_ABBR_RE.test(p)) return false;
+  }
   if (p.endsWith("/-")) return false;
   if (CLAUSE_START_RE.test(n)) return false;
   return true;
@@ -1508,8 +1513,148 @@ function inferBucketLegacyProfile(bucketText, defaultProfile) {
   return defaultProfile || "terafont_chandan";
 }
 
+function splitRawLineIntoCells(rawSpans) {
+  const cells = [];
+  for (const sp of rawSpans) {
+    const curCell = cells[cells.length - 1];
+    if (!curCell) {
+      cells.push({
+        rawText: sp.str,
+        segments: [{ fontId: sp.fontId, text: sp.str }],
+        x0: sp.x,
+        endX: sp.x + sp.width,
+        topY: sp.topY,
+        bottomY: sp.bottomY,
+        baselineY: sp.baselineY,
+        fontSize: sp.fontSize,
+        rawSpans: [sp],
+      });
+      continue;
+    }
+    const gap = sp.x - curCell.endX;
+    const minFs = Math.min(curCell.fontSize, sp.fontSize);
+    const colGapThreshold = Math.max(20, minFs * 2.5);
+    if (gap > colGapThreshold) {
+      cells.push({
+        rawText: sp.str,
+        segments: [{ fontId: sp.fontId, text: sp.str }],
+        x0: sp.x,
+        endX: sp.x + sp.width,
+        topY: sp.topY,
+        bottomY: sp.bottomY,
+        baselineY: sp.baselineY,
+        fontSize: sp.fontSize,
+        rawSpans: [sp],
+      });
+    } else {
+      const lastSeg = curCell.segments[curCell.segments.length - 1];
+      const fontChanged = Boolean(lastSeg && lastSeg.fontId !== sp.fontId);
+      const needSpace =
+        (gap > Math.max(1.3, curCell.fontSize * 0.13) || (fontChanged && gap > -1.5)) &&
+        !curCell.rawText.endsWith(" ") &&
+        !sp.str.startsWith(" ");
+      const prefix = needSpace ? " " : "";
+      curCell.rawText += prefix + sp.str;
+      if (lastSeg && lastSeg.fontId === sp.fontId) {
+        lastSeg.text += prefix + sp.str;
+      } else {
+        curCell.segments.push({ fontId: sp.fontId, text: prefix + sp.str });
+      }
+      curCell.endX = Math.max(curCell.endX, sp.x + sp.width);
+      curCell.topY = Math.min(curCell.topY, sp.topY);
+      curCell.bottomY = Math.max(curCell.bottomY, sp.bottomY);
+      curCell.rawSpans.push(sp);
+    }
+  }
+  return cells;
+}
+
+function splitTableHeadersByColumns(lines) {
+  for (let i = 0; i < lines.length - 1; i++) {
+    const hdr = lines[i];
+    const row = lines[i + 1];
+    if (hdr.cells.length !== 1 || row.cells.length < 2) continue;
+    const vGap = hdr.cells[0].fontSize ? row.topY - hdr.bottomY : 999;
+    if (vGap < -4 || vGap > Math.max(24, hdr.fontSize * 2.2)) continue;
+
+    // Collect table column left boundaries from the consecutive multi-cell rows below
+    const colStarts = row.cells.map((c) => c.x0);
+    const hdrSpans = hdr.cells[0].rawSpans;
+    if (hdrSpans.length < 2) continue;
+
+    // Split hdrSpans into cells wherever an internal gap >= 0.5*fontSize aligns near a column start
+    const newGroups = [[hdrSpans[0]]];
+    for (let s = 1; s < hdrSpans.length; s++) {
+      const prev = hdrSpans[s - 1];
+      const sp = hdrSpans[s];
+      const gap = sp.x - (prev.x + prev.width);
+      const nearColStart = colStarts.some((cx, idx) => idx > 0 && Math.abs(sp.x - cx) <= 20);
+      if (gap >= hdr.fontSize * 0.5 && nearColStart) {
+        newGroups.push([sp]);
+      } else {
+        newGroups[newGroups.length - 1].push(sp);
+      }
+    }
+    if (newGroups.length >= 2) {
+      hdr.cells = newGroups.map((grp) => {
+        // Force gap-based join inside each header cell without re-splitting
+        const c = {
+          rawText: grp[0].str,
+          segments: [{ fontId: grp[0].fontId, text: grp[0].str }],
+          x0: grp[0].x,
+          endX: grp[0].x + grp[0].width,
+          topY: grp[0].topY,
+          bottomY: grp[0].bottomY,
+          baselineY: grp[0].baselineY,
+          fontSize: grp[0].fontSize,
+          rawSpans: grp,
+        };
+        for (let k = 1; k < grp.length; k++) {
+          const sp = grp[k];
+          const gap = sp.x - c.endX;
+          const lastSeg = c.segments[c.segments.length - 1];
+          const fontChanged = Boolean(lastSeg && lastSeg.fontId !== sp.fontId);
+          const needSpace =
+            (gap > Math.max(1.3, c.fontSize * 0.13) || (fontChanged && gap > -1.5)) &&
+            !c.rawText.endsWith(" ") &&
+            !sp.str.startsWith(" ");
+          const prefix = needSpace ? " " : "";
+          c.rawText += prefix + sp.str;
+          if (lastSeg && lastSeg.fontId === sp.fontId) lastSeg.text += prefix + sp.str;
+          else c.segments.push({ fontId: sp.fontId, text: prefix + sp.str });
+          c.endX = Math.max(c.endX, sp.x + sp.width);
+          c.topY = Math.min(c.topY, sp.topY);
+          c.bottomY = Math.max(c.bottomY, sp.bottomY);
+        }
+        return c;
+      });
+    }
+  }
+}
+
+function formatTableCellsText(cells, joinSep) {
+  return normalizeText(cells.map((c) => c.text).join(joinSep));
+}
+
+function canMergeBlockColumn(cand, cell, fontSize) {
+  const vGap = cell.topY - cand.y1;
+  if (vGap < -8 || vGap > Math.max(12, fontSize * 1.15)) return false;
+  if (!shouldMergeContinuation(cand.text, cell.text)) return false;
+  if (Math.abs(cell.x0 - cand.x0) <= 28) return true;
+  // Support hanging-indent numbered/bulleted clauses (e.g. "3." at x=108 followed by body at x=144)
+  if (
+    cand.lines.length <= 2 &&
+    cell.x0 > cand.x0 &&
+    cell.x0 - cand.x0 <= 44 &&
+    CLAUSE_START_RE.test(cand.text)
+  ) {
+    return true;
+  }
+  return false;
+}
+
 /**
- * Extract structured paragraph blocks from a PDF using PDF.js.
+ * Extract structured paragraph and table-row blocks from a PDF using PDF.js.
  */
 export async function extractPdfBlocks(
   arrayBuffer,
@@ -1526,7 +1671,7 @@ export async function extractPdfBlocks(
   });
   const pdfDoc = await loadingTask.promise;
   const totalPages = pdfDoc.numPages;
-  const rawPages = [];
+  const rawPageLines = [];
   const allRawParts = [];
   const fontBuckets = new Map();
 
@@ -1579,131 +1724,57 @@ export async function extractPdfBlocks(
       return a.baselineY - b.baselineY;
     });
 
-    // Group spans into visual lines by baseline, preserving per-font segments
-    const lines = [];
+    // Group spans into visual baseline lines first
+    const baselineLines = [];
     for (const sp of spans) {
       if (!sp.str.trim()) continue;
-      const curLine = lines[lines.length - 1];
+      const cur = baselineLines[baselineLines.length - 1];
       if (
-        curLine &&
-        Math.abs(sp.baselineY - curLine.baselineY) <= Math.max(3.5, curLine.fontSize * 0.4)
+        cur &&
+        Math.abs(sp.baselineY - cur.baselineY) <= Math.max(3.5, Math.min(cur.fontSize, sp.fontSize) * 0.4)
       ) {
-        const gap = sp.x - curLine.endX;
-        const lastSeg = curLine.segments[curLine.segments.length - 1];
-        const fontChanged = Boolean(lastSeg && lastSeg.fontId !== sp.fontId);
-        const needSpace =
-          (gap > Math.max(1.3, curLine.fontSize * 0.13) || (fontChanged && gap > -1.5)) &&
-          !curLine.text.endsWith(" ") &&
-          !sp.str.startsWith(" ");
-        const prefix = needSpace ? " " : "";
-        curLine.text += prefix + sp.str;
-        if (lastSeg && lastSeg.fontId === sp.fontId) {
-          lastSeg.text += prefix + sp.str;
-        } else {
-          curLine.segments.push({ fontId: sp.fontId, text: prefix + sp.str });
-        }
-        curLine.endX = Math.max(curLine.endX, sp.x + sp.width);
-        curLine.bottomY = Math.max(curLine.bottomY, sp.bottomY);
+        cur.rawSpans.push(sp);
+        cur.topY = Math.min(cur.topY, sp.topY);
+        cur.bottomY = Math.max(cur.bottomY, sp.bottomY);
       } else {
-        lines.push({
-          text: sp.str,
-          segments: [{ fontId: sp.fontId, text: sp.str }],
-          x0: sp.x,
-          endX: sp.x + sp.width,
+        baselineLines.push({
+          rawSpans: [sp],
           baselineY: sp.baselineY,
           topY: sp.topY,
           bottomY: sp.bottomY,
           fontSize: sp.fontSize,
+          pageNo,
+          pWidth,
+          pHeight,
         });
       }
     }
 
-    // Group visual lines into paragraph blocks
-    const pageItems = [];
-    for (const ln of lines) {
-      const cleanLine = normalizeText(ln.text);
-      if (!cleanLine) continue;
-      allRawParts.push(cleanLine);
-
-      const prevBlk = pageItems[pageItems.length - 1];
-      if (prevBlk) {
-        const vGap = ln.topY - prevBlk.y1;
-        const sameCol = Math.abs(ln.x0 - prevBlk.x0) <= 28;
-        if (
-          sameCol &&
-          vGap >= -8 &&
-          vGap <= Math.max(12, ln.fontSize * 1.1) &&
-          shouldMergeContinuation(prevBlk.text, cleanLine)
-        ) {
-          prevBlk.text = normalizeText(`${prevBlk.text} ${cleanLine}`);
-          prevBlk.segments.push({ fontId: "__SPACE__", text: " " }, ...ln.segments);
-          prevBlk.x0 = Math.min(prevBlk.x0, ln.x0);
-          prevBlk.x1 = Math.max(prevBlk.x1, ln.endX);
-          prevBlk.y0 = Math.min(prevBlk.y0, ln.topY);
-          prevBlk.y1 = Math.max(prevBlk.y1, ln.bottomY);
-          prevBlk.lines.push({
-            page: pageNo,
-            text: cleanLine,
-            segments: ln.segments,
-            x0: ln.x0,
-            x1: ln.endX,
-            y0: ln.topY,
-            y1: ln.bottomY,
-            pWidth,
-            pHeight,
-          });
-          continue;
-        }
+    // Split each baseline line into table/column cells across wide gaps (> 2.5x font size)
+    const lines = baselineLines.map((ln) => {
+      const cells = splitRawLineIntoCells(ln.rawSpans);
+      for (const c of cells) {
+        const clean = normalizeText(c.rawText);
+        if (clean) allRawParts.push(clean);
       }
-
-      pageItems.push({
+      return {
         page: pageNo,
-        text: cleanLine,
-        segments: [...ln.segments],
-        x0: ln.x0,
-        x1: ln.endX,
-        y0: ln.topY,
-        y1: ln.bottomY,
         pWidth,
         pHeight,
-        lines: [
-          {
-            page: pageNo,
-            text: cleanLine,
-            segments: ln.segments,
-            x0: ln.x0,
-            x1: ln.endX,
-            y0: ln.topY,
-            y1: ln.bottomY,
-            pWidth,
-            pHeight,
-          },
-        ],
-      });
-    }
+        baselineY: ln.baselineY,
+        topY: ln.topY,
+        bottomY: ln.bottomY,
+        fontSize: ln.fontSize,
+        x0: cells[0].x0,
+        endX: cells[cells.length - 1].endX,
+        cells,
+      };
+    });
 
-    rawPages.push(pageItems);
+    splitTableHeadersByColumns(lines);
+    rawPageLines.push(lines);
   }
 
-  // Repeating header/footer stripping
-  const edgeSigCounts = new Map();
-  if (stripHeadersFooters && totalPages >= 3) {
-    for (const pageItems of rawPages) {
-      const seen = new Set();
-      for (const item of pageItems) {
-        const isEdge = item.y0 < item.pHeight * 0.10 || item.y1 > item.pHeight * 0.90;
-        if (isEdge) {
-          const sig = normalizeHeaderFooterSig(item.text);
-          if (sig && sig.length <= 120) seen.add(sig);
-        }
-      }
-      for (const sig of seen) {
-        edgeSigCounts.set(sig, (edgeSigCounts.get(sig) || 0) + 1);
-      }
-    }
-  }
-
-  const repeatThreshold = totalPages >= 3 ? Math.max(3, Math.floor(totalPages * 0.35)) : 9999;
   const preFontReport = analyzeFontHealth(filename, "pdf", totalPages, allRawParts.join("\n"), fonts);
 
   // Classify each PDF font bucket cleanly (separates legacy Gujarati fonts from Calibri/Arial)
@@ -1742,7 +1813,7 @@ export async function extractPdfBlocks(
   };
 
   const convertItemSegments = (segments, rawText) => {
-    if (!shouldConvertTerafont) return rawText;
+    if (!shouldConvertTerafont) return normalizeText(rawText);
     if (terafontFontProfiles.size > 0) {
       return normalizeText(
         segments
@@ -1756,33 +1827,233 @@ export async function extractPdfBlocks(
     return normalizeText(convertMixedLineFromTerafont(rawText, convertAllNonGuj, terafontVariant));
   };
 
-  const filtered = [];
-  const convertedParts = [];
-  for (const pageItems of rawPages) {
-    for (const item of pageItems) {
-      const isEdge = item.y0 < item.pHeight * 0.10 || item.y1 > item.pHeight * 0.90;
-      if (stripHeadersFooters) {
-        if (PAGE_NUM_RE.test(item.text) && (isEdge || totalPages >= 3)) continue;
-        if (isEdge && (edgeSigCounts.get(normalizeHeaderFooterSig(item.text)) || 0) >= repeatThreshold) {
-          continue;
-        }
+  // Convert all cells to final Unicode text BEFORE repeating header/footer detection & block grouping
+  for (const lines of rawPageLines) {
+    for (const ln of lines) {
+      for (const cell of ln.cells) {
+        cell.text = convertItemSegments(cell.segments, cell.rawText);
       }
-      const finalText = convertItemSegments(item.segments, item.text);
-      const lineBoxes = (item.lines || []).map((ln) => ({
-        ...toNormRect(ln),
-        text: convertItemSegments(ln.segments, ln.text),
-      }));
-      convertedParts.push(finalText);
-      filtered.push({ ...item, text: finalText, lineBoxes });
+      ln.cells = ln.cells.filter((c) => c.text.length > 0);
+      if (ln.cells.length === 0) {
+        ln.text = "";
+        ln.isScheduleRow = false;
+        ln.joinSep = " ";
+        continue;
+      }
+      ln.x0 = ln.cells[0].x0;
+      ln.endX = ln.cells[ln.cells.length - 1].endX;
+      ln.isScheduleRow = ln.cells.length >= 2;
+      ln.joinSep = ln.cells.length === 2 && ln.cells[1].text.startsWith(":") ? " " : " | ";
+      ln.text = formatTableCellsText(ln.cells, ln.joinSep);
     }
   }
 
-  // Cross-page continuation merging
+  // Repeating header/footer stripping on converted lines
+  const edgeSigCounts = new Map();
+  if (stripHeadersFooters && totalPages >= 3) {
+    for (const lines of rawPageLines) {
+      const seen = new Set();
+      for (const ln of lines) {
+        if (!ln.text) continue;
+        const isEdge = ln.topY < ln.pHeight * 0.10 || ln.bottomY > ln.pHeight * 0.90;
+        if (isEdge) {
+          const sig = normalizeHeaderFooterSig(ln.text);
+          if (sig && sig.length <= 120) seen.add(sig);
+        }
+      }
+      for (const sig of seen) {
+        edgeSigCounts.set(sig, (edgeSigCounts.get(sig) || 0) + 1);
+      }
+    }
+  }
+  const repeatThreshold = totalPages >= 3 ? Math.max(3, Math.floor(totalPages * 0.35)) : 9999;
+
+  // Group visual lines into structured paragraph blocks and aligned multi-cell table rows
+  const filtered = [];
+  const convertedParts = [];
+  for (const lines of rawPageLines) {
+    const pageBlocks = [];
+    for (const ln of lines) {
+      if (!ln.text) continue;
+      const isEdge = ln.topY < ln.pHeight * 0.10 || ln.bottomY > ln.pHeight * 0.90;
+      if (stripHeadersFooters) {
+        if (PAGE_NUM_RE.test(ln.text) && (isEdge || totalPages >= 3)) continue;
+        if (isEdge && (edgeSigCounts.get(normalizeHeaderFooterSig(ln.text)) || 0) >= repeatThreshold) {
+          continue;
+        }
+      }
+
+      if (ln.isScheduleRow) {
+        const lineBoxes = ln.cells.map((c, idx) => ({
+          ...toNormRect({
+            page: ln.page,
+            pWidth: ln.pWidth,
+            pHeight: ln.pHeight,
+            x0: c.x0,
+            x1: c.endX,
+            y0: c.topY,
+            y1: c.bottomY,
+          }),
+          text: c.text,
+          _sepBefore: idx === 0 ? "" : ln.joinSep,
+        }));
+        pageBlocks.push({
+          page: ln.page,
+          pWidth: ln.pWidth,
+          pHeight: ln.pHeight,
+          text: ln.text,
+          isTableRow: true,
+          joinSep: ln.joinSep,
+          rowCells: ln.cells.map((c, idx) => ({
+            text: c.text,
+            x0: c.x0,
+            x1: c.endX,
+            y0: c.topY,
+            y1: c.bottomY,
+            boxCount: 1,
+            colIdx: idx,
+          })),
+          x0: ln.x0,
+          x1: ln.endX,
+          y0: ln.topY,
+          y1: ln.bottomY,
+          lines: lineBoxes,
+          lineBoxes,
+        });
+        continue;
+      }
+
+      // Single-cell line: check if it wraps a cell inside the preceding table row
+      const cell = ln.cells[0];
+      const prevBlk = pageBlocks[pageBlocks.length - 1];
+      if (prevBlk && prevBlk.isTableRow) {
+        let targetCol = -1;
+        for (let k = prevBlk.rowCells.length - 1; k >= 0; k--) {
+          const rc = prevBlk.rowCells[k];
+          const vGap = ln.topY - rc.y1;
+          const nextColX = k + 1 < prevBlk.rowCells.length ? prevBlk.rowCells[k + 1].x0 - 8 : Infinity;
+          if (
+            vGap >= -8 &&
+            vGap <= Math.max(12, ln.fontSize * 1.15) &&
+            Math.abs(cell.x0 - rc.x0) <= 28 &&
+            cell.endX <= nextColX &&
+            shouldMergeContinuation(rc.text, cell.text)
+          ) {
+            targetCol = k;
+            break;
+          }
+        }
+        if (targetCol >= 0) {
+          const rc = prevBlk.rowCells[targetCol];
+          rc.text = normalizeText(`${rc.text} ${cell.text}`);
+          rc.x0 = Math.min(rc.x0, cell.x0);
+          rc.x1 = Math.max(rc.x1, cell.endX);
+          rc.y0 = Math.min(rc.y0, cell.topY);
+          rc.y1 = Math.max(rc.y1, cell.bottomY);
+          prevBlk.text = formatTableCellsText(prevBlk.rowCells, prevBlk.joinSep);
+          prevBlk.x0 = Math.min(prevBlk.x0, cell.x0);
+          prevBlk.x1 = Math.max(prevBlk.x1, cell.endX);
+          prevBlk.y0 = Math.min(prevBlk.y0, cell.topY);
+          prevBlk.y1 = Math.max(prevBlk.y1, cell.bottomY);
+
+          // Insert wrapped cellBox directly after column targetCol's existing boxes so lineBoxes match text order
+          let insertAt = 0;
+          for (let cIdx = 0; cIdx <= targetCol; cIdx++) {
+            insertAt += prevBlk.rowCells[cIdx].boxCount;
+          }
+          rc.boxCount++;
+          prevBlk.lineBoxes.splice(insertAt, 0, {
+            ...toNormRect({
+              page: ln.page,
+              pWidth: ln.pWidth,
+              pHeight: ln.pHeight,
+              x0: cell.x0,
+              x1: cell.endX,
+              y0: cell.topY,
+              y1: cell.bottomY,
+            }),
+            text: cell.text,
+            _sepBefore: " ",
+          });
+          continue;
+        }
+      }
+
+      // Otherwise check recent open prose blocks (handles staggered 2-column prose without interleaving)
+      let mergedCand = null;
+      for (let idx = pageBlocks.length - 1; idx >= Math.max(0, pageBlocks.length - 3); idx--) {
+        const cand = pageBlocks[idx];
+        if (cand.isTableRow) break;
+        if (canMergeBlockColumn(cand, cell, ln.fontSize)) {
+          mergedCand = cand;
+          break;
+        }
+        // Stop looking past a wide/overlapping column barrier
+        if (cell.x0 < cand.x1 + 12 && cell.endX > cand.x0 - 12) break;
+      }
+
+      if (mergedCand) {
+        mergedCand.text = normalizeText(`${mergedCand.text} ${cell.text}`);
+        mergedCand.x0 = Math.min(mergedCand.x0, cell.x0);
+        mergedCand.x1 = Math.max(mergedCand.x1, cell.endX);
+        mergedCand.y0 = Math.min(mergedCand.y0, cell.topY);
+        mergedCand.y1 = Math.max(mergedCand.y1, cell.bottomY);
+        mergedCand.lineBoxes.push({
+          ...toNormRect({
+            page: ln.page,
+            pWidth: ln.pWidth,
+            pHeight: ln.pHeight,
+            x0: cell.x0,
+            x1: cell.endX,
+            y0: cell.topY,
+            y1: cell.bottomY,
+          }),
+          text: cell.text,
+          _sepBefore: " ",
+        });
+        continue;
+      }
+
+      const initBox = {
+        ...toNormRect({
+          page: ln.page,
+          pWidth: ln.pWidth,
+          pHeight: ln.pHeight,
+          x0: cell.x0,
+          x1: cell.endX,
+          y0: cell.topY,
+          y1: cell.bottomY,
+        }),
+        text: cell.text,
+        _sepBefore: "",
+      };
+      pageBlocks.push({
+        page: ln.page,
+        pWidth: ln.pWidth,
+        pHeight: ln.pHeight,
+        text: cell.text,
+        isTableRow: false,
+        x0: cell.x0,
+        x1: cell.endX,
+        y0: cell.topY,
+        y1: cell.bottomY,
+        lines: [initBox],
+        lineBoxes: [initBox],
+      });
+    }
+
+    for (const blk of pageBlocks) {
+      convertedParts.push(blk.text);
+      filtered.push(blk);
+    }
+  }
+
+  // Cross-page continuation merging (only for non-table paragraphs)
   const merged = [];
   let prevItem = null;
   for (const item of filtered) {
     const itemRect = toNormRect(item);
-    if (merged.length > 0 && prevItem) {
+    if (merged.length > 0 && prevItem && !item.isTableRow && !prevItem.isTableRow) {
       const samePage = item.page === prevItem.page;
       const sameCol = Math.abs(item.x0 - prevItem.x0) <= 28;
       const vGap = item.y0 - prevItem.y1;
@@ -1797,6 +2068,9 @@ export async function extractPdfBlocks(
         prev.page_label = String(item.page) === firstP ? firstP : `${firstP}–${item.page}`;
         prev.text = newText;
         prev.norm_key = normalizeForMatch(newText);
+        if (item.lineBoxes.length > 0) {
+          item.lineBoxes[0]._sepBefore = " ";
+        }
         prev.lineBoxes.push(...item.lineBoxes);
         const lastR = prev.rects[prev.rects.length - 1];
         if (lastR && lastR.page === itemRect.page) {
@@ -2167,7 +2441,9 @@ function computeDiffWordRects(block, tokenRanges) {
     return [];
   }
 
-  const lineText = block.lineBoxes.map((l) => l.text).join(" ");
+  const lineText = block.lineBoxes
+    .map((l, idx) => (idx === 0 ? l.text : `${l._sepBefore ?? " "}${l.text}`))
+    .join("");
   const norm = normalizeText(lineText);
   const re = new RegExp(TOKEN_RE.source, "gu");
   const tokOffsets = [];
@@ -2180,10 +2456,12 @@ function computeDiffWordRects(block, tokenRanges) {
   // Map each lineBox to its character span and visual-width profile inside lineText
   const lineSpans = [];
   let cursor = 0;
-  for (const lb of block.lineBoxes) {
+  for (let idx = 0; idx < block.lineBoxes.length; idx++) {
+    const lb = block.lineBoxes[idx];
+    if (idx > 0) cursor += (lb._sepBefore ?? " ").length;
     const len = lb.text.length;
     lineSpans.push({ lb, start: cursor, end: cursor + len, cum: buildVisualCumWidths(lb.text) });
-    cursor += len + 1;
+    cursor += len;
   }
 
   const rawRects = [];
@@ -2231,7 +2509,7 @@ function mulPdfMat(A, B) {
   ];
 }
 
-function convertGlyphRunsToUnicode(glyphs, pdfCtx) {
+function convertGlyphRunsToUnicode(glyphs, pdfCtx, pWidth = 595) {
   const runs = [];
   let i = 0;
   while (i < glyphs.length) {
@@ -2244,6 +2522,11 @@ function convertGlyphRunsToUnicode(glyphs, pdfCtx) {
     const segs = [];
     while (i < glyphs.length && !/^\s$/.test(glyphs[i].ch)) {
       const g = glyphs[i];
+      if (i > gStart) {
+        const prev = glyphs[i - 1];
+        const gapPt = (g.x0 - prev.x1) * pWidth;
+        if (gapPt > Math.max(1.3, prev.fontSize * 0.13)) break;
+      }
       rawStr += g.ch;
       const lastSeg = segs[segs.length - 1];
       if (lastSeg && lastSeg.fontId === g.fontId) lastSeg.text += g.ch;
@@ -2391,7 +2674,7 @@ async function extractPageGlyphLines(pdfCtx, pageNum) {
   }
 
   return lines.map((ln) => {
-    const runs = convertGlyphRunsToUnicode(ln.glyphs, pdfCtx);
+    const runs = convertGlyphRunsToUnicode(ln.glyphs, pdfCtx, pWidth);
     let cursor = 0;
     const convParts = [];
     for (const r of runs) {
@@ -2432,19 +2715,23 @@ function refineSingleRectWithGlyphLines(rect, pageLines) {
   }
   if (!bestLine || !bestLine.runs.length) return;
 
-  // Find occurrence of targetSub inside bestLine.convText closest to _subStart
+  // Find occurrence of targetSub inside bestLine.convText closest to rect.x (or _subStart)
   let mStart = -1;
   if (bestLine.convText === rect._lineText) {
     mStart = rect._subStart;
   } else {
     let from = 0;
-    let bestPosDiff = Infinity;
+    let bestScore = Infinity;
     while (from <= bestLine.convText.length) {
       const idx = bestLine.convText.indexOf(targetSub, from);
       if (idx < 0) break;
-      const diff = Math.abs(idx - rect._subStart);
-      if (diff < bestPosDiff) {
-        bestPosDiff = diff;
+      const runAtIdx = bestLine.runs.find((r) => idx >= r.cStart && idx < r.cEnd);
+      const glyphAtIdx = runAtIdx ? bestLine.glyphs[runAtIdx.gStart] : null;
+      const score = glyphAtIdx
+        ? Math.abs(glyphAtIdx.x0 - rect.x)
+        : Math.abs(idx - rect._subStart) * 0.01;
+      if (score < bestScore) {
+        bestScore = score;
         mStart = idx;
       }
       from = idx + 1;

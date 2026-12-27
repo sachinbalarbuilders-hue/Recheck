@@ -39,6 +39,7 @@ const pdfZoomInBtn = document.getElementById("pdfZoomInBtn");
 const pdfPrevChangeBtn = document.getElementById("pdfPrevChangeBtn");
 const pdfNextChangeBtn = document.getElementById("pdfNextChangeBtn");
 const pdfToggleSidebarBtn = document.getElementById("pdfToggleSidebarBtn");
+const pdfHideSidebarBtn = document.getElementById("pdfHideSidebarBtn");
 const pdfSidebarToggleCount = document.getElementById("pdfSidebarToggleCount");
 const pdfSideBySide = document.getElementById("pdfSideBySide");
 const pdfChangeCount = document.getElementById("pdfChangeCount");
@@ -1028,6 +1029,8 @@ async function openPdfModal(changeItem = null) {
   pdfZoomResetBtn.textContent = "100%";
   pdfZoomOutBtn.disabled = false;
   pdfZoomInBtn.disabled = false;
+  pdfSideBySide.classList.remove("is-sidebar-hidden");
+  pdfToggleSidebarBtn.style.display = "none";
   pdfModalStatus.style.display = "none";
   pdfChangeSearch.value = "";
   renderChangeReportSidebar(changeItem);
@@ -1075,10 +1078,14 @@ function stepChangeItem(delta) {
 pdfPrevChangeBtn.addEventListener("click", () => stepChangeItem(-1));
 pdfNextChangeBtn.addEventListener("click", () => stepChangeItem(1));
 pdfChangeSearch.addEventListener("input", () => renderChangeReportSidebar(pdfViewState.activeChange));
-pdfToggleSidebarBtn.addEventListener("click", () => {
-  pdfSideBySide.classList.toggle("is-sidebar-hidden");
+function setPdfSidebarVisible(visible) {
+  pdfSideBySide.classList.toggle("is-sidebar-hidden", !visible);
+  pdfToggleSidebarBtn.style.display = visible ? "none" : "inline-flex";
   requestAnimationFrame(() => applyPdfZoom(pdfViewState.zoom));
-});
+}
+
+pdfToggleSidebarBtn.addEventListener("click", () => setPdfSidebarVisible(true));
+pdfHideSidebarBtn.addEventListener("click", () => setPdfSidebarVisible(false));
 
 pdfChangeList.addEventListener("click", (e) => {
   const card = e.target.closest(".cr-card[data-change]");

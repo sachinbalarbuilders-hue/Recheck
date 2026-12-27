@@ -161,7 +161,7 @@
             <input type="checkbox" id="pdfSyncPagesChk" checked>
             <span>Sync scroll</span>
           </label>
-          <button type="button" id="pdfToggleSidebarBtn" class="btn btn-sm">Changes (<span id="pdfSidebarToggleCount">0</span>)</button>
+          <button type="button" id="pdfToggleSidebarBtn" class="btn btn-sm" style="display:none;">Show Sidebar (<span id="pdfSidebarToggleCount">0</span>)</button>
           <button type="button" id="pdfCloseBtn" class="btn btn-sm">Close</button>
         </div>
       </div>
@@ -201,6 +201,7 @@
             <div class="pdf-nav">
               <button type="button" id="pdfPrevChangeBtn" class="btn btn-sm" aria-label="Previous change">&lsaquo;</button>
               <button type="button" id="pdfNextChangeBtn" class="btn btn-sm" aria-label="Next change">&rsaquo;</button>
+              <button type="button" id="pdfHideSidebarBtn" class="btn btn-sm" title="Hide sidebar">Hide</button>
             </div>
           </div>
           <div class="pdf-sidebar-search">

@@ -33,6 +33,9 @@ const printBtn = document.getElementById("printBtn");
 const pdfModal = document.getElementById("pdfModal");
 const pdfModalTitle = document.getElementById("pdfModalTitle");
 const pdfModalSub = document.getElementById("pdfModalSub");
+const pdfZoomOutBtn = document.getElementById("pdfZoomOutBtn");
+const pdfZoomResetBtn = document.getElementById("pdfZoomResetBtn");
+const pdfZoomInBtn = document.getElementById("pdfZoomInBtn");
 const pdfPrevChangeBtn = document.getElementById("pdfPrevChangeBtn");
 const pdfNextChangeBtn = document.getElementById("pdfNextChangeBtn");
 const pdfToggleSidebarBtn = document.getElementById("pdfToggleSidebarBtn");
@@ -82,6 +85,7 @@ const pdfViewState = {
   activeChange: null,
   sessionToken: 0,
   syncOffset: 0,
+  zoom: 1.0,
 };
 
 const CATEGORY_META = {
@@ -546,7 +550,8 @@ async function resetPdfViewerState(masterBuf, masterIsPdf, draftBuf, draftIsPdf)
   pdfViewState.orig.isPdf = masterIsPdf;
   pdfViewState.upd.buf = draftIsPdf ? draftBuf : null;
   pdfViewState.upd.isPdf = draftIsPdf;
-  pdfViewState.activeRow = null;
+  pdfViewState.activeChange = null;
+  pdfViewState.zoom = 1.0;
 }
 
 async function ensurePdfDoc(sideKey) {
@@ -565,15 +570,23 @@ async function ensurePdfDoc(sideKey) {
 async function renderSlotPage(sideKey, pageNum, token) {
   const st = pdfViewState[sideKey];
   const slot = st.slots[pageNum - 1];
-  if (!slot || slot.rendered || slot.rendering || !st.doc || token !== pdfViewState.sessionToken) return;
+  const desiredScale = Math.min(2.6, Math.max(1.35, (window.devicePixelRatio || 1.4) * pdfViewState.zoom));
+  if (
+    !slot ||
+    slot.rendering ||
+    (slot.rendered && slot.renderedScale >= desiredScale - 0.15) ||
+    !st.doc ||
+    token !== pdfViewState.sessionToken
+  ) {
+    return;
+  }
   slot.rendering = true;
 
   try {
     const page = await st.doc.getPage(pageNum);
     if (token !== pdfViewState.sessionToken || pdfModal.style.display === "none") return;
 
-    const scale = Math.min(1.8, Math.max(1.3, window.devicePixelRatio || 1.4));
-    const viewport = page.getViewport({ scale });
+    const viewport = page.getViewport({ scale: desiredScale });
     const canvas = slot.canvas;
     canvas.width = Math.floor(viewport.width);
     canvas.height = Math.floor(viewport.height);
@@ -586,6 +599,7 @@ async function renderSlotPage(sideKey, pageNum, token) {
     await task.promise;
     if (token === pdfViewState.sessionToken) {
       slot.rendered = true;
+      slot.renderedScale = desiredScale;
     }
   } catch (err) {
     if (err?.name !== "RenderingCancelledException") {
@@ -689,6 +703,7 @@ async function ensureSideBuilt(sideKey, token) {
       canvas,
       hl,
       rendered: false,
+      renderedScale: 0,
       rendering: false,
       renderTask: null,
     });
@@ -932,10 +947,11 @@ function wireSideScrollSync(sideKey) {
     const desired =
       sideKey === "orig" ? cur + pdfViewState.syncOffset : cur - pdfViewState.syncOffset;
     const nextTop = Math.max(0, Math.min(maxOther, desired));
-    if (Math.abs(otherScroll.scrollTop - nextTop) > 1) {
+    if (Math.abs(otherScroll.scrollTop - nextTop) > 1 || Math.abs(otherScroll.scrollLeft - scrollEl.scrollLeft) > 1) {
       otherSt.ignoreSyncUntil = performance.now() + 60;
       otherSt.expectedScrollTop = nextTop;
       otherScroll.scrollTop = nextTop;
+      otherScroll.scrollLeft = scrollEl.scrollLeft;
       updateCurrentPageBadge(otherKey);
     }
   });
@@ -943,6 +959,61 @@ function wireSideScrollSync(sideKey) {
 
 wireSideScrollSync("orig");
 wireSideScrollSync("upd");
+
+function applyPdfZoom(nextZoom) {
+  const z = Math.max(0.75, Math.min(2.5, Math.round(nextZoom * 100) / 100));
+  const prevZoom = pdfViewState.zoom;
+  pdfViewState.zoom = z;
+  pdfZoomResetBtn.textContent = `${Math.round(z * 100)}%`;
+  pdfZoomOutBtn.disabled = z <= 0.75;
+  pdfZoomInBtn.disabled = z >= 2.5;
+
+  const snap = {};
+  for (const key of ["orig", "upd"]) {
+    const { scrollEl } = getSideDom(key);
+    const h = Math.max(1, scrollEl.scrollHeight);
+    snap[key] = (scrollEl.scrollTop + scrollEl.clientHeight * 0.35) / h;
+  }
+
+  for (const key of ["orig", "upd"]) {
+    const st = pdfViewState[key];
+    const { scrollEl } = getSideDom(key);
+    if (!st.slots.length) continue;
+    const baseW = Math.min(720, Math.max(260, scrollEl.clientWidth - 24));
+    for (const slot of st.slots) {
+      if (z === 1.0) {
+        slot.stage.style.width = "100%";
+        slot.stage.style.maxWidth = "720px";
+      } else {
+        slot.stage.style.maxWidth = "none";
+        slot.stage.style.width = `${Math.round(baseW * z)}px`;
+      }
+    }
+  }
+
+  if (prevZoom !== z) {
+    for (const key of ["orig", "upd"]) {
+      const st = pdfViewState[key];
+      const { scrollEl } = getSideDom(key);
+      if (!st.slots.length) continue;
+      st.ignoreSyncUntil = performance.now() + 80;
+      const targetTop = Math.max(0, snap[key] * scrollEl.scrollHeight - scrollEl.clientHeight * 0.35);
+      st.expectedScrollTop = targetTop;
+      scrollEl.scrollTop = targetTop;
+      const curP = st.currentPage || 1;
+      for (const p of [curP, curP - 1, curP + 1]) {
+        if (p >= 1 && p <= st.slots.length) {
+          renderSlotPage(key, p, pdfViewState.sessionToken);
+        }
+      }
+    }
+    pdfViewState.syncOffset = pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop;
+  }
+}
+
+pdfZoomOutBtn.addEventListener("click", () => applyPdfZoom(pdfViewState.zoom - 0.25));
+pdfZoomInBtn.addEventListener("click", () => applyPdfZoom(pdfViewState.zoom + 0.25));
+pdfZoomResetBtn.addEventListener("click", () => applyPdfZoom(1.0));
 
 pdfSyncPagesChk.addEventListener("change", () => {
   if (pdfSyncPagesChk.checked) {
@@ -953,6 +1024,10 @@ pdfSyncPagesChk.addEventListener("change", () => {
 async function openPdfModal(changeItem = null) {
   const token = ++pdfViewState.sessionToken;
   pdfViewState.activeChange = changeItem;
+  pdfViewState.zoom = 1.0;
+  pdfZoomResetBtn.textContent = "100%";
+  pdfZoomOutBtn.disabled = false;
+  pdfZoomInBtn.disabled = false;
   pdfModalStatus.style.display = "none";
   pdfChangeSearch.value = "";
   renderChangeReportSidebar(changeItem);
@@ -969,6 +1044,7 @@ async function openPdfModal(changeItem = null) {
 
     requestAnimationFrame(() => {
       if (token !== pdfViewState.sessionToken) return;
+      applyPdfZoom(1.0);
       if (origOk || updOk) {
         selectActiveChangeInModal(changeItem, token, true);
       }
@@ -1001,6 +1077,7 @@ pdfNextChangeBtn.addEventListener("click", () => stepChangeItem(1));
 pdfChangeSearch.addEventListener("input", () => renderChangeReportSidebar(pdfViewState.activeChange));
 pdfToggleSidebarBtn.addEventListener("click", () => {
   pdfSideBySide.classList.toggle("is-sidebar-hidden");
+  requestAnimationFrame(() => applyPdfZoom(pdfViewState.zoom));
 });
 
 pdfChangeList.addEventListener("click", (e) => {

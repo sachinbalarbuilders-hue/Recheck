@@ -152,6 +152,11 @@
           <span id="pdfModalSub" class="pdf-modal-sub">Rendered directly from embedded PDF fonts</span>
         </div>
         <div class="pdf-modal-controls">
+          <div class="pdf-zoom-group">
+            <button type="button" id="pdfZoomOutBtn" class="btn btn-sm" aria-label="Zoom out">&minus;</button>
+            <button type="button" id="pdfZoomResetBtn" class="btn btn-sm pdf-zoom-val" title="Reset zoom to 100%">100%</button>
+            <button type="button" id="pdfZoomInBtn" class="btn btn-sm" aria-label="Zoom in">+</button>
+          </div>
           <label class="chk pdf-sync-chk">
             <input type="checkbox" id="pdfSyncPagesChk" checked>
             <span>Sync scroll</span>

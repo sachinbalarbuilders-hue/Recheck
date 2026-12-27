@@ -1351,6 +1351,34 @@ function renderWordDiff(mTokens, dTokens, ignoreDigitScript) {
   };
 }
 
+function visualCharWeight(ch) {
+  const c = ch.charCodeAt(0);
+  if (ch === " ") return 0.85;
+  if (/[.,:/\-()]/.test(ch)) return 0.45;
+  if (c === 0x0acd) return 0;
+  if (
+    (c >= 0x0a81 && c <= 0x0a83) ||
+    c === 0x0abc ||
+    (c >= 0x0ac1 && c <= 0x0ac8) ||
+    c === 0x0ae2 ||
+    c === 0x0ae3
+  ) {
+    return 0.15;
+  }
+  if (c === 0x0abe || c === 0x0abf || c === 0x0ac0 || c === 0x0ac9 || c === 0x0acb || c === 0x0acc) {
+    return 0.45;
+  }
+  return 1.0;
+}
+
+function buildVisualCumWidths(str) {
+  const cum = [0];
+  for (let i = 0; i < str.length; i++) {
+    cum.push(cum[i] + visualCharWeight(str[i]));
+  }
+  return cum;
+}
+
 function computeDiffWordRects(block, tokenRanges) {
   if (!block || !Array.isArray(block.lineBoxes) || !block.lineBoxes.length) {
     return null;
@@ -1369,12 +1397,12 @@ function computeDiffWordRects(block, tokenRanges) {
   }
   if (tokOffsets.length === 0) return block.rects || null;
 
-  // Map each lineBox to its character span inside lineText
+  // Map each lineBox to its character span and visual-width profile inside lineText
   const lineSpans = [];
   let cursor = 0;
   for (const lb of block.lineBoxes) {
     const len = lb.text.length;
-    lineSpans.push({ lb, start: cursor, end: cursor + len });
+    lineSpans.push({ lb, start: cursor, end: cursor + len, cum: buildVisualCumWidths(lb.text) });
     cursor += len + 1;
   }
 
@@ -1390,11 +1418,11 @@ function computeDiffWordRects(block, tokenRanges) {
       const ovStart = Math.max(cStart, ls.start);
       const ovEnd = Math.min(cEnd, ls.end);
       if (ovEnd <= ovStart) continue;
-      const lineLen = Math.max(1, ls.end - ls.start);
-      const relStart = (ovStart - ls.start) / lineLen;
-      const relEnd = (ovEnd - ls.start) / lineLen;
+      const totW = Math.max(1, ls.cum[ls.cum.length - 1]);
+      const relStart = ls.cum[ovStart - ls.start] / totW;
+      const relEnd = ls.cum[ovEnd - ls.start] / totW;
       const x = Math.max(0, ls.lb.x + relStart * ls.lb.w - 0.004);
-      const x2 = Math.min(1, ls.lb.x + relEnd * ls.lb.w + 0.004);
+      const x2 = Math.min(1, ls.lb.x + relEnd * ls.lb.w + 0.012);
       rawRects.push({
         page: ls.lb.page,
         x: Math.round(x * 10000) / 10000,

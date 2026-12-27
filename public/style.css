@@ -873,20 +873,6 @@ ins.diff-ins {
   pointer-events: none;
 }
 
-.pdf-hl-clause {
-  position: absolute;
-  border-left: 3px solid var(--accent);
-  background: rgba(255, 228, 120, 0.14);
-  pointer-events: auto;
-  cursor: pointer;
-}
-
-.pdf-hl-clause.is-active {
-  border-left-width: 4px;
-  background: rgba(255, 228, 120, 0.24);
-  outline: 1px dashed rgba(27, 54, 93, 0.45);
-}
-
 .pdf-hl-word {
   position: absolute;
   border-radius: 2px;

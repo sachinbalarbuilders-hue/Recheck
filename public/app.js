@@ -704,29 +704,18 @@ function applyAllPdfChangeMarkers(sideKey, activeRowId) {
   }
   const changedRows = (lastReport?.rows || []).filter((r) => r.category !== "identical");
   const isOrig = sideKey === "orig";
-  let activeClauseBox = null;
-  let activeWordBox = null;
+  let activeWordTarget = null;
+  let activeFallbackTarget = null;
 
   for (const row of changedRows) {
     const isActive = activeRowId === row.row_id;
     const clauseRects = isOrig ? row.master_rects : row.draft_rects;
     const wordRects = isOrig ? row.master_diff_rects : row.draft_diff_rects;
 
-    if (Array.isArray(clauseRects)) {
-      for (const r of clauseRects) {
-        const slot = st.slots[r.page - 1];
-        if (!slot) continue;
-        const box = document.createElement("div");
-        box.className = `pdf-hl-clause${isActive ? " is-active" : ""}`;
-        box.dataset.row = String(row.row_id);
-        box.title = `Clause #${row.row_id}: ${row.notes}`;
-        box.style.left = `${(r.x * 100).toFixed(3)}%`;
-        box.style.top = `${(r.y * 100).toFixed(3)}%`;
-        box.style.width = `${(r.w * 100).toFixed(3)}%`;
-        box.style.height = `${(r.h * 100).toFixed(3)}%`;
-        slot.hl.appendChild(box);
-        if (isActive && !activeClauseBox) activeClauseBox = { slot, box };
-      }
+    if (isActive && !activeFallbackTarget && Array.isArray(clauseRects) && clauseRects.length) {
+      const r0 = clauseRects[0];
+      const slot = st.slots[r0.page - 1];
+      if (slot) activeFallbackTarget = { slot, yPct: r0.y };
     }
 
     if (Array.isArray(wordRects)) {
@@ -742,11 +731,11 @@ function applyAllPdfChangeMarkers(sideKey, activeRowId) {
         box.style.width = `${(r.w * 100).toFixed(3)}%`;
         box.style.height = `${(r.h * 100).toFixed(3)}%`;
         slot.hl.appendChild(box);
-        if (isActive && !activeWordBox) activeWordBox = { slot, box };
+        if (isActive && !activeWordTarget) activeWordTarget = { slot, box };
       }
     }
   }
-  return activeWordBox || activeClauseBox;
+  return activeWordTarget || activeFallbackTarget;
 }
 
 function updateChangeNavUi(row) {
@@ -805,7 +794,9 @@ function scrollSideToPage(sideKey, pageNum, firstHighlight, token) {
 
   let targetTop = slot.slotEl.offsetTop - 8;
   if (firstHighlight && firstHighlight.slot.pageNum === clamped) {
-    const boxTopInStage = firstHighlight.box.offsetTop;
+    const boxTopInStage = firstHighlight.box
+      ? firstHighlight.box.offsetTop
+      : (firstHighlight.yPct || 0) * slot.stage.clientHeight;
     targetTop = slot.stage.offsetTop + boxTopInStage - 60;
   }
 

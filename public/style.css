@@ -739,14 +739,15 @@ ins.diff-ins {
 .pdf-workspace {
   flex: 1;
   min-height: 0;
+  min-width: 0;
   display: grid;
-  grid-template-columns: 1fr 1fr 310px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 310px;
   gap: 1px;
   background: var(--border);
 }
 
 .pdf-workspace.is-sidebar-hidden {
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 }
 
 .pdf-workspace.is-sidebar-hidden .pdf-sidebar {
@@ -757,6 +758,8 @@ ins.diff-ins {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
   background: var(--surface);
 }
 
@@ -878,13 +881,15 @@ ins.diff-ins {
   display: flex;
   flex-direction: column;
   min-height: 0;
+  min-width: 0;
+  overflow: hidden;
   background: #e5e5e5;
 }
 
 .pdf-pane-zoom {
   position: absolute;
   left: 50%;
-  bottom: 12px;
+  bottom: 22px;
   transform: translateX(-50%);
   z-index: 15;
   display: inline-flex;
@@ -1075,7 +1080,7 @@ ins.diff-ins {
 
 @media (max-width: 960px) {
   .pdf-workspace {
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
     grid-template-rows: 1fr 220px;
   }
 
@@ -1092,12 +1097,12 @@ ins.diff-ins {
   }
 
   .pdf-workspace {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr 1fr 210px;
   }
 
   .pdf-workspace.is-sidebar-hidden {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
     grid-template-rows: 1fr 1fr;
   }
 

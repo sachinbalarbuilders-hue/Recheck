@@ -93,7 +93,8 @@ const pdfViewState = {
   upd: createSideState(),
   activeChange: null,
   sessionToken: 0,
-  syncOffset: 0,
+  syncOrigTop: 0,
+  syncUpdTop: 0,
 };
 
 const CATEGORY_META = {
@@ -553,7 +554,8 @@ async function resetPdfViewerState(masterBuf, masterIsPdf, draftBuf, draftIsPdf)
     pdfViewState[key].ignoreSyncUntil = 0;
     pdfViewState[key].zoom = 1.0;
   }
-  pdfViewState.syncOffset = 0;
+  pdfViewState.syncOrigTop = 0;
+  pdfViewState.syncUpdTop = 0;
 
   pdfViewState.orig.buf = masterIsPdf ? masterBuf : null;
   pdfViewState.orig.isPdf = masterIsPdf;
@@ -874,10 +876,8 @@ function selectActiveChangeInModal(changeItem, token = pdfViewState.sessionToken
     : 1;
   if (pdfViewState.orig.isPdf) scrollSideToPage("orig", p1, hl1, token);
   if (pdfViewState.upd.isPdf) scrollSideToPage("upd", p2, hl2, token);
-  pdfViewState.syncOffset =
-    changeItem && pdfViewState.orig.isPdf && pdfViewState.upd.isPdf
-      ? pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop
-      : 0;
+  pdfViewState.syncOrigTop = pdfOrigScroll.scrollTop;
+  pdfViewState.syncUpdTop = pdfUpdScroll.scrollTop;
 }
 
 function scrollSideToPage(sideKey, pageNum, firstHighlight, token) {
@@ -952,14 +952,19 @@ function wireSideScrollSync(sideKey) {
 
     if (!pdfSyncPagesChk.checked || !otherSt.isPdf) return;
     const maxOther = Math.max(0, otherScroll.scrollHeight - otherScroll.clientHeight);
+    const scaleRatio = otherSt.zoom / Math.max(0.25, st.zoom);
     const desired =
-      sideKey === "orig" ? cur + pdfViewState.syncOffset : cur - pdfViewState.syncOffset;
+      sideKey === "orig"
+        ? pdfViewState.syncUpdTop + (cur - pdfViewState.syncOrigTop) * scaleRatio
+        : pdfViewState.syncOrigTop + (cur - pdfViewState.syncUpdTop) * scaleRatio;
     const nextTop = Math.max(0, Math.min(maxOther, desired));
-    if (Math.abs(otherScroll.scrollTop - nextTop) > 1 || Math.abs(otherScroll.scrollLeft - scrollEl.scrollLeft) > 1) {
+    const maxOtherX = Math.max(0, otherScroll.scrollWidth - otherScroll.clientWidth);
+    const nextLeft = Math.max(0, Math.min(maxOtherX, scrollEl.scrollLeft * scaleRatio));
+    if (Math.abs(otherScroll.scrollTop - nextTop) > 1 || Math.abs(otherScroll.scrollLeft - nextLeft) > 1) {
       otherSt.ignoreSyncUntil = performance.now() + 60;
       otherSt.expectedScrollTop = nextTop;
       otherScroll.scrollTop = nextTop;
-      otherScroll.scrollLeft = scrollEl.scrollLeft;
+      otherScroll.scrollLeft = nextLeft;
       updateCurrentPageBadge(otherKey);
     }
   });
@@ -1012,7 +1017,7 @@ function applySideZoom(sideKey, nextZoom) {
   const h = Math.max(1, scrollEl.scrollHeight);
   const centerRatio = (scrollEl.scrollTop + scrollEl.clientHeight * 0.35) / h;
 
-  const baseW = Math.min(720, Math.max(260, scrollEl.clientWidth - 24));
+  const baseW = Math.min(720, Math.max(260, scrollEl.clientWidth - 36));
   for (const slot of st.slots) {
     if (z === 1.0) {
       slot.stage.style.width = "100%";
@@ -1034,7 +1039,8 @@ function applySideZoom(sideKey, nextZoom) {
         renderSlotPage(sideKey, p, pdfViewState.sessionToken);
       }
     }
-    pdfViewState.syncOffset = pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop;
+    pdfViewState.syncOrigTop = pdfOrigScroll.scrollTop;
+    pdfViewState.syncUpdTop = pdfUpdScroll.scrollTop;
   }
 }
 
@@ -1047,7 +1053,8 @@ function applySideZoom(sideKey, nextZoom) {
 
 pdfSyncPagesChk.addEventListener("change", () => {
   if (pdfSyncPagesChk.checked) {
-    pdfViewState.syncOffset = pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop;
+    pdfViewState.syncOrigTop = pdfOrigScroll.scrollTop;
+    pdfViewState.syncUpdTop = pdfUpdScroll.scrollTop;
   }
 });
 

@@ -11,6 +11,7 @@ const draftDropzone = document.getElementById("draftDropzone");
 const masterFileName = document.getElementById("masterFileName");
 const draftFileName = document.getElementById("draftFileName");
 const compareBtn = document.getElementById("compareBtn");
+const reopenPdfBtn = document.getElementById("reopenPdfBtn");
 const compareBtnLabel = compareBtn.querySelector(".btn-label");
 const processingBar = document.getElementById("processingBar");
 const processingStepText = document.getElementById("processingStepText");
@@ -292,12 +293,18 @@ form.addEventListener("submit", async (e) => {
     );
 
     lastReport = data;
-    renderReport(data);
-    statusText.textContent = `Done in ${data.elapsed_ms} ms (processed locally in browser)`;
-
-    if (pdfViewState.orig.isPdf || pdfViewState.upd.isPdf) {
+    const hasPdf = pdfViewState.orig.isPdf || pdfViewState.upd.isPdf;
+    if (hasPdf) {
+      resultsSection.style.display = "none";
+      reopenPdfBtn.style.display = "inline-flex";
+      const cnt = (data.change_report || []).length;
+      statusText.textContent = `Done in ${data.elapsed_ms} ms (${cnt} change${cnt === 1 ? "" : "s"} found)`;
       const firstChange = (data.change_report || [])[0] || null;
       await openPdfModal(firstChange);
+    } else {
+      reopenPdfBtn.style.display = "none";
+      renderReport(data);
+      statusText.textContent = `Done in ${data.elapsed_ms} ms (processed locally in browser)`;
     }
   } catch (err) {
     showError(`Could not process document: ${err.message}`);
@@ -1029,6 +1036,10 @@ function closePdfModal() {
 }
 
 visualCompareBtn.addEventListener("click", () => {
+  const firstChange = (lastReport?.change_report || [])[0] || null;
+  openPdfModal(firstChange);
+});
+reopenPdfBtn.addEventListener("click", () => {
   const firstChange = (lastReport?.change_report || [])[0] || null;
   openPdfModal(firstChange);
 });

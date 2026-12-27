@@ -797,6 +797,7 @@ export async function extractPdfBlocks(
   for (let pageNo = 1; pageNo <= totalPages; pageNo++) {
     const page = await pdfDoc.getPage(pageNo);
     const viewport = page.getViewport({ scale: 1.0 });
+    const pWidth = viewport.width || 595;
     const pHeight = viewport.height || 842;
     const tc = await page.getTextContent();
 
@@ -818,17 +819,19 @@ export async function extractPdfBlocks(
       }
       const tr = item.transform || [1, 0, 0, 11, 0, 0];
       const fontSize = Math.abs(tr[3]) || item.height || 11;
-      const x = tr[4] || 0;
-      const baselineY = pHeight - (tr[5] || 0);
+      const [vx, baselineY] = viewport.convertToViewportPoint(tr[4] || 0, tr[5] || 0);
+      const [vx2] = viewport.convertToViewportPoint((tr[4] || 0) + (item.width || 0), tr[5] || 0);
+      const x = Math.min(vx, vx2);
+      const spWidth = Math.max(Math.abs(vx2 - vx), item.width || 0);
       const topY = baselineY - fontSize;
       spans.push({
         str: text,
         fontId,
         x,
-        width: item.width || 0,
+        width: spWidth,
         baselineY,
         topY,
-        bottomY: baselineY,
+        bottomY: baselineY + fontSize * 0.22,
         fontSize,
         hasEOL: Boolean(item.hasEOL),
       });
@@ -898,6 +901,9 @@ export async function extractPdfBlocks(
         ) {
           prevBlk.text = normalizeText(`${prevBlk.text} ${cleanLine}`);
           prevBlk.segments.push({ fontId: "__SPACE__", text: " " }, ...ln.segments);
+          prevBlk.x0 = Math.min(prevBlk.x0, ln.x0);
+          prevBlk.x1 = Math.max(prevBlk.x1, ln.endX);
+          prevBlk.y0 = Math.min(prevBlk.y0, ln.topY);
           prevBlk.y1 = Math.max(prevBlk.y1, ln.bottomY);
           continue;
         }
@@ -908,8 +914,10 @@ export async function extractPdfBlocks(
         text: cleanLine,
         segments: ln.segments,
         x0: ln.x0,
+        x1: ln.endX,
         y0: ln.topY,
         y1: ln.bottomY,
+        pWidth,
         pHeight,
       });
     }
@@ -990,9 +998,26 @@ export async function extractPdfBlocks(
   }
 
   // Cross-page continuation merging
+  const toNormRect = (item) => {
+    const pw = item.pWidth || 595;
+    const ph = item.pHeight || 842;
+    const x0 = Math.max(0, item.x0 - 4);
+    const y0 = Math.max(0, item.y0 - 2);
+    const x1 = Math.min(pw, Math.max(item.x1 || item.x0 + 20, item.x0 + 16) + 4);
+    const y1 = Math.min(ph, Math.max(item.y1, item.y0 + 10) + 2);
+    return {
+      page: item.page,
+      x: Math.round((x0 / pw) * 10000) / 10000,
+      y: Math.round((y0 / ph) * 10000) / 10000,
+      w: Math.round(((x1 - x0) / pw) * 10000) / 10000,
+      h: Math.round(((y1 - y0) / ph) * 10000) / 10000,
+    };
+  };
+
   const merged = [];
   let prevItem = null;
   for (const item of filtered) {
+    const itemRect = toNormRect(item);
     if (merged.length > 0 && prevItem) {
       const samePage = item.page === prevItem.page;
       const sameCol = Math.abs(item.x0 - prevItem.x0) <= 28;
@@ -1008,6 +1033,17 @@ export async function extractPdfBlocks(
         prev.page_label = String(item.page) === firstP ? firstP : `${firstP}–${item.page}`;
         prev.text = newText;
         prev.norm_key = normalizeForMatch(newText);
+        const lastR = prev.rects[prev.rects.length - 1];
+        if (lastR && lastR.page === itemRect.page) {
+          const rx2 = Math.max(lastR.x + lastR.w, itemRect.x + itemRect.w);
+          const ry2 = Math.max(lastR.y + lastR.h, itemRect.y + itemRect.h);
+          lastR.x = Math.min(lastR.x, itemRect.x);
+          lastR.y = Math.min(lastR.y, itemRect.y);
+          lastR.w = Math.round((rx2 - lastR.x) * 10000) / 10000;
+          lastR.h = Math.round((ry2 - lastR.y) * 10000) / 10000;
+        } else {
+          prev.rects.push(itemRect);
+        }
         prevItem = item;
         continue;
       }
@@ -1018,6 +1054,7 @@ export async function extractPdfBlocks(
       page_label: String(item.page),
       text: item.text,
       norm_key: normalizeForMatch(item.text),
+      rects: [itemRect],
     });
     prevItem = item;
   }
@@ -1378,6 +1415,8 @@ function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
       category: "deleted_clause",
       master_page: block.page_label,
       draft_page: "—",
+      master_rects: block.rects || null,
+      draft_rects: null,
       master_text: block.text,
       draft_text: "",
       master_html: `<del class="diff-del">${esc}</del>`,
@@ -1407,6 +1446,8 @@ function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
       category: "added_clause",
       master_page: "—",
       draft_page: block.page_label,
+      master_rects: null,
+      draft_rects: block.rects || null,
       master_text: "",
       draft_text: block.text,
       master_html: '<span class="empty-marker">— Not in Original —</span>',
@@ -1478,6 +1519,8 @@ export async function compareDocuments(
           category: "identical",
           master_page: mb.page_label,
           draft_page: db.page_label,
+          master_rects: mb.rects || null,
+          draft_rects: db.rects || null,
           master_text: mb.text,
           draft_text: db.text,
           master_html: escapeHtml(mb.text),
@@ -1522,6 +1565,8 @@ export async function compareDocuments(
               category: "identical",
               master_page: mb.page_label,
               draft_page: db.page_label,
+              master_rects: mb.rects || null,
+              draft_rects: db.rects || null,
               master_text: mb.text,
               draft_text: db.text,
               master_html: escapeHtml(mb.text),
@@ -1541,6 +1586,8 @@ export async function compareDocuments(
             category: cls.category,
             master_page: mb.page_label,
             draft_page: db.page_label,
+            master_rects: mb.rects || null,
+            draft_rects: db.rects || null,
             master_text: mb.text,
             draft_text: db.text,
             master_html: wd.masterHtml,

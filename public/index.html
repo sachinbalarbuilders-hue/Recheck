@@ -134,6 +134,7 @@
         </div>
         <div class="filter-right">
           <input type="search" id="searchInput" class="search-input" placeholder="Find word or number…">
+          <button type="button" id="visualCompareBtn" class="btn btn-sm" style="display:none;">Visual PDF View</button>
           <button type="button" id="printBtn" class="btn btn-sm">Print / PDF</button>
         </div>
       </section>
@@ -141,6 +142,97 @@
       <section class="diff-table-wrap" id="diffList"></section>
     </section>
   </main>
+
+  <div id="pdfModal" class="pdf-modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="pdfModalTitle" style="display:none;">
+    <div class="pdf-modal">
+      <div class="pdf-modal-header">
+        <div class="pdf-modal-title-wrap">
+          <strong id="pdfModalTitle">Visual PDF Comparison</strong>
+          <span id="pdfModalSub" class="pdf-modal-sub">Rendered directly from embedded PDF fonts</span>
+        </div>
+        <div class="pdf-modal-controls">
+          <div class="tabs" id="pdfModeTabs">
+            <button type="button" class="tab active" data-mode="side">Side-by-Side</button>
+            <button type="button" class="tab" data-mode="overlay" id="pdfOverlayModeBtn">Overlay Diff</button>
+          </div>
+          <label class="chk pdf-sync-chk">
+            <input type="checkbox" id="pdfSyncPagesChk" checked>
+            <span>Sync Prev/Next</span>
+          </label>
+          <button type="button" id="pdfCloseBtn" class="btn btn-sm">Close</button>
+        </div>
+      </div>
+
+      <div id="pdfClauseStrip" class="pdf-clause-strip" style="display:none;">
+        <div class="pdf-clause-col">
+          <div class="pdf-clause-lbl">Original Text Diff</div>
+          <div id="pdfClauseOrigHtml" class="pdf-clause-text" lang="gu"></div>
+        </div>
+        <div class="pdf-clause-col">
+          <div class="pdf-clause-lbl">Updated Text Diff</div>
+          <div id="pdfClauseUpdHtml" class="pdf-clause-text" lang="gu"></div>
+        </div>
+      </div>
+
+      <div id="pdfModalStatus" class="pdf-modal-status" style="display:none;"></div>
+
+      <div id="pdfSideBySide" class="pdf-side-grid">
+        <div class="pdf-pane">
+          <div class="pdf-pane-bar">
+            <strong>Original Document</strong>
+            <div class="pdf-nav">
+              <button type="button" id="pdfOrigPrevBtn" class="btn btn-sm" aria-label="Original previous page">&lsaquo;</button>
+              <span class="pdf-page-ind">Page <input type="number" id="pdfOrigPageInput" min="1" value="1"> / <span id="pdfOrigTotal">1</span></span>
+              <button type="button" id="pdfOrigNextBtn" class="btn btn-sm" aria-label="Original next page">&rsaquo;</button>
+            </div>
+          </div>
+          <div id="pdfOrigScroll" class="pdf-canvas-scroll">
+            <div class="pdf-page-stage" id="pdfOrigStage">
+              <canvas id="pdfOrigCanvas"></canvas>
+              <div id="pdfOrigHl" class="pdf-hl-layer"></div>
+            </div>
+            <div id="pdfOrigMsg" class="pdf-pane-msg" style="display:none;"></div>
+          </div>
+        </div>
+
+        <div class="pdf-pane">
+          <div class="pdf-pane-bar">
+            <strong>Updated Document</strong>
+            <div class="pdf-nav">
+              <button type="button" id="pdfUpdPrevBtn" class="btn btn-sm" aria-label="Updated previous page">&lsaquo;</button>
+              <span class="pdf-page-ind">Page <input type="number" id="pdfUpdPageInput" min="1" value="1"> / <span id="pdfUpdTotal">1</span></span>
+              <button type="button" id="pdfUpdNextBtn" class="btn btn-sm" aria-label="Updated next page">&rsaquo;</button>
+            </div>
+          </div>
+          <div id="pdfUpdScroll" class="pdf-canvas-scroll">
+            <div class="pdf-page-stage" id="pdfUpdStage">
+              <canvas id="pdfUpdCanvas"></canvas>
+              <div id="pdfUpdHl" class="pdf-hl-layer"></div>
+            </div>
+            <div id="pdfUpdMsg" class="pdf-pane-msg" style="display:none;"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="pdfOverlayWrap" class="pdf-overlay-wrap" style="display:none;">
+        <div class="pdf-overlay-legend">
+          <span class="ov-leg"><span class="ov-swatch ov-orig"></span> Original only</span>
+          <span class="ov-leg"><span class="ov-swatch ov-upd"></span> Updated only</span>
+          <span class="ov-leg"><span class="ov-swatch ov-same"></span> Matching text</span>
+          <div class="pdf-nav" style="margin-left:auto;">
+            <button type="button" id="pdfOvPrevBtn" class="btn btn-sm" aria-label="Overlay previous page">&lsaquo; Prev</button>
+            <span id="pdfOverlayPagesLabel" class="pdf-overlay-pages" style="margin:0 4px;"></span>
+            <button type="button" id="pdfOvNextBtn" class="btn btn-sm" aria-label="Overlay next page">Next &rsaquo;</button>
+          </div>
+        </div>
+        <div id="pdfOverlayScroll" class="pdf-canvas-scroll pdf-overlay-scroll">
+          <div class="pdf-page-stage">
+            <canvas id="pdfOverlayCanvas"></canvas>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
 
   <script src="vendor/jszip.min.js"></script>
   <script type="module" src="app.js"></script>

@@ -95,7 +95,16 @@ const pdfViewState = {
   sessionToken: 0,
   syncOrigTop: 0,
   syncUpdTop: 0,
+  syncOrigLeft: 0,
+  syncUpdLeft: 0,
 };
+
+function captureSyncAnchor() {
+  pdfViewState.syncOrigTop = pdfOrigScroll.scrollTop;
+  pdfViewState.syncUpdTop = pdfUpdScroll.scrollTop;
+  pdfViewState.syncOrigLeft = pdfOrigScroll.scrollLeft;
+  pdfViewState.syncUpdLeft = pdfUpdScroll.scrollLeft;
+}
 
 const CATEGORY_META = {
   clause_alert: { label: "CLAUSE ALERT", tagClass: "tag-alert", rowClass: "diff-row-alert" },
@@ -556,6 +565,8 @@ async function resetPdfViewerState(masterBuf, masterIsPdf, draftBuf, draftIsPdf)
   }
   pdfViewState.syncOrigTop = 0;
   pdfViewState.syncUpdTop = 0;
+  pdfViewState.syncOrigLeft = 0;
+  pdfViewState.syncUpdLeft = 0;
 
   pdfViewState.orig.buf = masterIsPdf ? masterBuf : null;
   pdfViewState.orig.isPdf = masterIsPdf;
@@ -876,8 +887,7 @@ function selectActiveChangeInModal(changeItem, token = pdfViewState.sessionToken
     : 1;
   if (pdfViewState.orig.isPdf) scrollSideToPage("orig", p1, hl1, token);
   if (pdfViewState.upd.isPdf) scrollSideToPage("upd", p2, hl2, token);
-  pdfViewState.syncOrigTop = pdfOrigScroll.scrollTop;
-  pdfViewState.syncUpdTop = pdfUpdScroll.scrollTop;
+  captureSyncAnchor();
 }
 
 function scrollSideToPage(sideKey, pageNum, firstHighlight, token) {
@@ -959,7 +969,11 @@ function wireSideScrollSync(sideKey) {
         : pdfViewState.syncOrigTop + (cur - pdfViewState.syncUpdTop) * scaleRatio;
     const nextTop = Math.max(0, Math.min(maxOther, desired));
     const maxOtherX = Math.max(0, otherScroll.scrollWidth - otherScroll.clientWidth);
-    const nextLeft = Math.max(0, Math.min(maxOtherX, scrollEl.scrollLeft * scaleRatio));
+    const desiredLeft =
+      sideKey === "orig"
+        ? pdfViewState.syncUpdLeft + (scrollEl.scrollLeft - pdfViewState.syncOrigLeft) * scaleRatio
+        : pdfViewState.syncOrigLeft + (scrollEl.scrollLeft - pdfViewState.syncUpdLeft) * scaleRatio;
+    const nextLeft = Math.max(0, Math.min(maxOtherX, desiredLeft));
     if (Math.abs(otherScroll.scrollTop - nextTop) > 1 || Math.abs(otherScroll.scrollLeft - nextLeft) > 1) {
       otherSt.ignoreSyncUntil = performance.now() + 60;
       otherSt.expectedScrollTop = nextTop;
@@ -1039,8 +1053,7 @@ function applySideZoom(sideKey, nextZoom) {
         renderSlotPage(sideKey, p, pdfViewState.sessionToken);
       }
     }
-    pdfViewState.syncOrigTop = pdfOrigScroll.scrollTop;
-    pdfViewState.syncUpdTop = pdfUpdScroll.scrollTop;
+    captureSyncAnchor();
   }
 }
 
@@ -1063,8 +1076,7 @@ function handleZoomChange(sideKey, nextZoom) {
 
 pdfSyncPagesChk.addEventListener("change", () => {
   if (pdfSyncPagesChk.checked) {
-    pdfViewState.syncOrigTop = pdfOrigScroll.scrollTop;
-    pdfViewState.syncUpdTop = pdfUpdScroll.scrollTop;
+    captureSyncAnchor();
   }
 });
 
@@ -1200,6 +1212,7 @@ pdfOrigPageInput.addEventListener("change", () => {
   if (pdfSyncPagesChk.checked && pdfViewState.upd.isPdf) {
     scrollSideToPage("upd", pdfViewState.upd.currentPage + delta, null, pdfViewState.sessionToken);
   }
+  captureSyncAnchor();
 });
 
 pdfUpdPageInput.addEventListener("change", () => {
@@ -1210,4 +1223,5 @@ pdfUpdPageInput.addEventListener("change", () => {
   if (pdfSyncPagesChk.checked && pdfViewState.orig.isPdf) {
     scrollSideToPage("orig", pdfViewState.orig.currentPage + delta, null, pdfViewState.sessionToken);
   }
+  captureSyncAnchor();
 });

@@ -873,21 +873,53 @@ ins.diff-ins {
   pointer-events: none;
 }
 
-.pdf-hl-box {
+.pdf-hl-clause {
   position: absolute;
-  border: 2px solid var(--accent);
-  background: rgba(255, 224, 102, 0.32);
+  border-left: 3px solid var(--accent);
+  background: rgba(255, 228, 120, 0.14);
+  pointer-events: auto;
+  cursor: pointer;
+}
+
+.pdf-hl-clause.is-active {
+  border-left-width: 4px;
+  background: rgba(255, 228, 120, 0.24);
+  outline: 1px dashed rgba(27, 54, 93, 0.45);
+}
+
+.pdf-hl-word {
+  position: absolute;
   border-radius: 2px;
+  pointer-events: auto;
+  cursor: pointer;
 }
 
-.pdf-hl-box.is-del {
-  border-color: var(--del-text);
-  background: rgba(164, 0, 15, 0.14);
+.pdf-hl-word.is-orig {
+  border: 1.5px solid #c62828;
+  background: rgba(229, 57, 53, 0.22);
 }
 
-.pdf-hl-box.is-ins {
-  border-color: var(--ins-text);
-  background: rgba(14, 96, 39, 0.14);
+.pdf-hl-word.is-upd {
+  border: 1.5px solid #15803d;
+  background: rgba(22, 163, 74, 0.22);
+}
+
+.pdf-hl-word.is-active {
+  box-shadow: 0 0 0 2px rgba(27, 54, 93, 0.45);
+}
+
+.pdf-change-nav {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.pdf-change-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  padding: 0 4px;
+  white-space: nowrap;
 }
 
 .pdf-pane-msg {

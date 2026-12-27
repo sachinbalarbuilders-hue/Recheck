@@ -32,6 +32,9 @@ const printBtn = document.getElementById("printBtn");
 const pdfModal = document.getElementById("pdfModal");
 const pdfModalTitle = document.getElementById("pdfModalTitle");
 const pdfModalSub = document.getElementById("pdfModalSub");
+const pdfPrevChangeBtn = document.getElementById("pdfPrevChangeBtn");
+const pdfChangeBadge = document.getElementById("pdfChangeBadge");
+const pdfNextChangeBtn = document.getElementById("pdfNextChangeBtn");
 const pdfSyncPagesChk = document.getElementById("pdfSyncPagesChk");
 const pdfCloseBtn = document.getElementById("pdfCloseBtn");
 const pdfClauseStrip = document.getElementById("pdfClauseStrip");
@@ -694,34 +697,100 @@ async function ensureSideBuilt(sideKey, token) {
   return true;
 }
 
-function applyHighlightsOnSide(sideKey, rects, category) {
+function applyAllPdfChangeMarkers(sideKey, activeRowId) {
   const st = pdfViewState[sideKey];
   for (const slot of st.slots) {
     slot.hl.innerHTML = "";
   }
-  if (!Array.isArray(rects) || rects.length === 0) return null;
+  const changedRows = (lastReport?.rows || []).filter((r) => r.category !== "identical");
+  const isOrig = sideKey === "orig";
+  let activeClauseBox = null;
+  let activeWordBox = null;
 
-  const extraClass =
-    category === "deleted_clause" || category === "clause_alert"
-      ? "is-del"
-      : category === "added_clause"
-        ? "is-ins"
-        : "";
+  for (const row of changedRows) {
+    const isActive = activeRowId === row.row_id;
+    const clauseRects = isOrig ? row.master_rects : row.draft_rects;
+    const wordRects = isOrig ? row.master_diff_rects : row.draft_diff_rects;
 
-  let firstBox = null;
-  for (const r of rects) {
-    const slot = st.slots[r.page - 1];
-    if (!slot) continue;
-    const box = document.createElement("div");
-    box.className = `pdf-hl-box ${extraClass}`.trim();
-    box.style.left = `${(r.x * 100).toFixed(3)}%`;
-    box.style.top = `${(r.y * 100).toFixed(3)}%`;
-    box.style.width = `${(r.w * 100).toFixed(3)}%`;
-    box.style.height = `${(r.h * 100).toFixed(3)}%`;
-    slot.hl.appendChild(box);
-    if (!firstBox) firstBox = { slot, box };
+    if (Array.isArray(clauseRects)) {
+      for (const r of clauseRects) {
+        const slot = st.slots[r.page - 1];
+        if (!slot) continue;
+        const box = document.createElement("div");
+        box.className = `pdf-hl-clause${isActive ? " is-active" : ""}`;
+        box.dataset.row = String(row.row_id);
+        box.title = `Clause #${row.row_id}: ${row.notes}`;
+        box.style.left = `${(r.x * 100).toFixed(3)}%`;
+        box.style.top = `${(r.y * 100).toFixed(3)}%`;
+        box.style.width = `${(r.w * 100).toFixed(3)}%`;
+        box.style.height = `${(r.h * 100).toFixed(3)}%`;
+        slot.hl.appendChild(box);
+        if (isActive && !activeClauseBox) activeClauseBox = { slot, box };
+      }
+    }
+
+    if (Array.isArray(wordRects)) {
+      for (const r of wordRects) {
+        const slot = st.slots[r.page - 1];
+        if (!slot) continue;
+        const box = document.createElement("div");
+        box.className = `pdf-hl-word ${isOrig ? "is-orig" : "is-upd"}${isActive ? " is-active" : ""}`;
+        box.dataset.row = String(row.row_id);
+        box.title = `Clause #${row.row_id}: ${row.notes}`;
+        box.style.left = `${(r.x * 100).toFixed(3)}%`;
+        box.style.top = `${(r.y * 100).toFixed(3)}%`;
+        box.style.width = `${(r.w * 100).toFixed(3)}%`;
+        box.style.height = `${(r.h * 100).toFixed(3)}%`;
+        slot.hl.appendChild(box);
+        if (isActive && !activeWordBox) activeWordBox = { slot, box };
+      }
+    }
   }
-  return firstBox;
+  return activeWordBox || activeClauseBox;
+}
+
+function updateChangeNavUi(row) {
+  const changedRows = (lastReport?.rows || []).filter((r) => r.category !== "identical");
+  const total = changedRows.length;
+  pdfPrevChangeBtn.disabled = total === 0;
+  pdfNextChangeBtn.disabled = total === 0;
+  if (total === 0) {
+    pdfChangeBadge.textContent = "0 changes";
+    return;
+  }
+  const idx = row ? changedRows.findIndex((r) => r.row_id === row.row_id) : -1;
+  pdfChangeBadge.textContent = idx >= 0 ? `Change ${idx + 1} / ${total}` : `${total} changes`;
+}
+
+function selectActiveClauseInModal(row, token = pdfViewState.sessionToken, shouldScroll = true) {
+  pdfViewState.activeRow = row;
+  updateChangeNavUi(row);
+
+  if (row) {
+    pdfModalTitle.textContent = `Visual PDF Comparison — Clause #${row.row_id}`;
+    pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page}`;
+    pdfClauseOrigHtml.innerHTML = row.master_html;
+    pdfClauseUpdHtml.innerHTML = row.draft_html;
+    pdfClauseStrip.style.display = "grid";
+  } else {
+    pdfModalTitle.textContent = "Visual PDF Comparison";
+    pdfModalSub.textContent = "All differences highlighted in red (Original) and green (Updated)";
+    pdfClauseStrip.style.display = "none";
+  }
+
+  const activeId = row ? row.row_id : null;
+  const hl1 = pdfViewState.orig.isPdf ? applyAllPdfChangeMarkers("orig", activeId) : null;
+  const hl2 = pdfViewState.upd.isPdf ? applyAllPdfChangeMarkers("upd", activeId) : null;
+
+  if (!shouldScroll) return;
+  const p1 = row ? parseFirstPage(row.master_page) || parseFirstPage(row.draft_page) || 1 : 1;
+  const p2 = row ? parseFirstPage(row.draft_page) || parseFirstPage(row.master_page) || 1 : 1;
+  if (pdfViewState.orig.isPdf) scrollSideToPage("orig", p1, hl1, token);
+  if (pdfViewState.upd.isPdf) scrollSideToPage("upd", p2, hl2, token);
+  pdfViewState.syncOffset =
+    row && pdfViewState.orig.isPdf && pdfViewState.upd.isPdf
+      ? pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop
+      : 0;
 }
 
 function scrollSideToPage(sideKey, pageNum, firstHighlight, token) {
@@ -820,15 +889,17 @@ async function openPdfModal(row = null) {
   pdfViewState.activeRow = row;
   pdfModalStatus.style.display = "none";
 
+  // If opened from top button and there is at least 1 change, show count/controls right away
+  updateChangeNavUi(row);
   if (row) {
     pdfModalTitle.textContent = `Visual PDF Comparison — Clause #${row.row_id}`;
-    pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page} (scroll through all pages)`;
+    pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page}`;
     pdfClauseOrigHtml.innerHTML = row.master_html;
     pdfClauseUpdHtml.innerHTML = row.draft_html;
     pdfClauseStrip.style.display = "grid";
   } else {
     pdfModalTitle.textContent = "Visual PDF Comparison";
-    pdfModalSub.textContent = "Rendered directly from embedded PDF fonts — scroll through all pages";
+    pdfModalSub.textContent = "All differences highlighted in red (Original) and green (Updated)";
     pdfClauseStrip.style.display = "none";
   }
 
@@ -842,21 +913,11 @@ async function openPdfModal(row = null) {
     ]);
     if (token !== pdfViewState.sessionToken) return;
 
-    const p1 = row ? parseFirstPage(row.master_page) || parseFirstPage(row.draft_page) || 1 : 1;
-    const p2 = row ? parseFirstPage(row.draft_page) || parseFirstPage(row.master_page) || 1 : 1;
-
     requestAnimationFrame(() => {
       if (token !== pdfViewState.sessionToken) return;
-      if (origOk) {
-        const hl1 = row ? applyHighlightsOnSide("orig", row.master_rects, row.category) : null;
-        scrollSideToPage("orig", p1, hl1, token);
+      if (origOk || updOk) {
+        selectActiveClauseInModal(row, token, true);
       }
-      if (updOk) {
-        const hl2 = row ? applyHighlightsOnSide("upd", row.draft_rects, row.category) : null;
-        scrollSideToPage("upd", p2, hl2, token);
-      }
-      pdfViewState.syncOffset =
-        row && origOk && updOk ? pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop : 0;
     });
   } catch (err) {
     if (token === pdfViewState.sessionToken) {
@@ -865,6 +926,34 @@ async function openPdfModal(row = null) {
     }
   }
 }
+
+function stepChangedClause(delta) {
+  const changedRows = (lastReport?.rows || []).filter((r) => r.category !== "identical");
+  if (!changedRows.length) return;
+  const curIdx = pdfViewState.activeRow
+    ? changedRows.findIndex((r) => r.row_id === pdfViewState.activeRow.row_id)
+    : -1;
+  const nextIdx =
+    curIdx < 0
+      ? delta > 0
+        ? 0
+        : changedRows.length - 1
+      : (curIdx + delta + changedRows.length) % changedRows.length;
+  selectActiveClauseInModal(changedRows[nextIdx], pdfViewState.sessionToken, true);
+}
+
+pdfPrevChangeBtn.addEventListener("click", () => stepChangedClause(-1));
+pdfNextChangeBtn.addEventListener("click", () => stepChangedClause(1));
+
+[pdfOrigPages, pdfUpdPages].forEach((container) => {
+  container.addEventListener("click", (e) => {
+    const box = e.target.closest("[data-row]");
+    if (!box || !lastReport) return;
+    const rowId = parseInt(box.dataset.row, 10);
+    const row = (lastReport.rows || []).find((r) => r.row_id === rowId);
+    if (row) selectActiveClauseInModal(row, pdfViewState.sessionToken, false);
+  });
+});
 
 function closePdfModal() {
   pdfViewState.sessionToken++;

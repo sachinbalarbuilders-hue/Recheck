@@ -905,6 +905,17 @@ export async function extractPdfBlocks(
           prevBlk.x1 = Math.max(prevBlk.x1, ln.endX);
           prevBlk.y0 = Math.min(prevBlk.y0, ln.topY);
           prevBlk.y1 = Math.max(prevBlk.y1, ln.bottomY);
+          prevBlk.lines.push({
+            page: pageNo,
+            text: cleanLine,
+            segments: ln.segments,
+            x0: ln.x0,
+            x1: ln.endX,
+            y0: ln.topY,
+            y1: ln.bottomY,
+            pWidth,
+            pHeight,
+          });
           continue;
         }
       }
@@ -912,13 +923,26 @@ export async function extractPdfBlocks(
       pageItems.push({
         page: pageNo,
         text: cleanLine,
-        segments: ln.segments,
+        segments: [...ln.segments],
         x0: ln.x0,
         x1: ln.endX,
         y0: ln.topY,
         y1: ln.bottomY,
         pWidth,
         pHeight,
+        lines: [
+          {
+            page: pageNo,
+            text: cleanLine,
+            segments: ln.segments,
+            x0: ln.x0,
+            x1: ln.endX,
+            y0: ln.topY,
+            y1: ln.bottomY,
+            pWidth,
+            pHeight,
+          },
+        ],
       });
     }
 
@@ -965,39 +989,6 @@ export async function extractPdfBlocks(
   }
   const convertAllNonGuj = hasTerafontName && !/arial|times|calibri|helvetica|arishna/i.test(lowerFonts);
 
-  const filtered = [];
-  const convertedParts = [];
-  for (const pageItems of rawPages) {
-    for (const item of pageItems) {
-      const isEdge = item.y0 < item.pHeight * 0.10 || item.y1 > item.pHeight * 0.90;
-      if (stripHeadersFooters) {
-        if (PAGE_NUM_RE.test(item.text) && (isEdge || totalPages >= 3)) continue;
-        if (isEdge && (edgeSigCounts.get(normalizeHeaderFooterSig(item.text)) || 0) >= repeatThreshold) {
-          continue;
-        }
-      }
-      let finalText = item.text;
-      if (shouldConvertTerafont) {
-        if (terafontFontIds.size > 0) {
-          finalText = normalizeText(
-            item.segments
-              .map((seg) =>
-                terafontFontIds.has(seg.fontId)
-                  ? convertTerafontToUnicode(seg.text, terafontVariant)
-                  : seg.text
-              )
-              .join("")
-          );
-        } else {
-          finalText = normalizeText(convertMixedLineFromTerafont(item.text, convertAllNonGuj, terafontVariant));
-        }
-      }
-      convertedParts.push(finalText);
-      filtered.push({ ...item, text: finalText });
-    }
-  }
-
-  // Cross-page continuation merging
   const toNormRect = (item) => {
     const pw = item.pWidth || 595;
     const ph = item.pHeight || 842;
@@ -1014,6 +1005,44 @@ export async function extractPdfBlocks(
     };
   };
 
+  const convertItemSegments = (segments, rawText) => {
+    if (!shouldConvertTerafont) return rawText;
+    if (terafontFontIds.size > 0) {
+      return normalizeText(
+        segments
+          .map((seg) =>
+            terafontFontIds.has(seg.fontId)
+              ? convertTerafontToUnicode(seg.text, terafontVariant)
+              : seg.text
+          )
+          .join("")
+      );
+    }
+    return normalizeText(convertMixedLineFromTerafont(rawText, convertAllNonGuj, terafontVariant));
+  };
+
+  const filtered = [];
+  const convertedParts = [];
+  for (const pageItems of rawPages) {
+    for (const item of pageItems) {
+      const isEdge = item.y0 < item.pHeight * 0.10 || item.y1 > item.pHeight * 0.90;
+      if (stripHeadersFooters) {
+        if (PAGE_NUM_RE.test(item.text) && (isEdge || totalPages >= 3)) continue;
+        if (isEdge && (edgeSigCounts.get(normalizeHeaderFooterSig(item.text)) || 0) >= repeatThreshold) {
+          continue;
+        }
+      }
+      const finalText = convertItemSegments(item.segments, item.text);
+      const lineBoxes = (item.lines || []).map((ln) => ({
+        ...toNormRect(ln),
+        text: convertItemSegments(ln.segments, ln.text),
+      }));
+      convertedParts.push(finalText);
+      filtered.push({ ...item, text: finalText, lineBoxes });
+    }
+  }
+
+  // Cross-page continuation merging
   const merged = [];
   let prevItem = null;
   for (const item of filtered) {
@@ -1033,6 +1062,7 @@ export async function extractPdfBlocks(
         prev.page_label = String(item.page) === firstP ? firstP : `${firstP}–${item.page}`;
         prev.text = newText;
         prev.norm_key = normalizeForMatch(newText);
+        prev.lineBoxes.push(...item.lineBoxes);
         const lastR = prev.rects[prev.rects.length - 1];
         if (lastR && lastR.page === itemRect.page) {
           const rx2 = Math.max(lastR.x + lastR.w, itemRect.x + itemRect.w);
@@ -1055,6 +1085,7 @@ export async function extractPdfBlocks(
       text: item.text,
       norm_key: normalizeForMatch(item.text),
       rects: [itemRect],
+      lineBoxes: [...item.lineBoxes],
     });
     prevItem = item;
   }
@@ -1266,6 +1297,8 @@ function renderWordDiff(mTokens, dTokens, ignoreDigitScript) {
   const dParts = [];
   const changedM = [];
   const changedD = [];
+  const changedMRanges = [];
+  const changedDRanges = [];
   const changedNumbers = [];
 
   for (const op of ops) {
@@ -1280,11 +1313,13 @@ function renderWordDiff(mTokens, dTokens, ignoreDigitScript) {
     } else if (op.tag === "delete") {
       mParts.push(`<del class="diff-del">${mTxt}</del>`);
       changedM.push(...mSlice);
+      if (op.i2 > op.i1) changedMRanges.push([op.i1, op.i2]);
       const nums = mSlice.filter(isNumberOrCodeToken);
       if (nums.length) changedNumbers.push({ master: nums.join(" "), draft: "— (Removed)" });
     } else if (op.tag === "insert") {
       dParts.push(`<ins class="diff-ins">${dTxt}</ins>`);
       changedD.push(...dSlice);
+      if (op.j2 > op.j1) changedDRanges.push([op.j1, op.j2]);
       const nums = dSlice.filter(isNumberOrCodeToken);
       if (nums.length) changedNumbers.push({ master: "— (Added)", draft: nums.join(" ") });
     } else if (op.tag === "replace") {
@@ -1292,6 +1327,8 @@ function renderWordDiff(mTokens, dTokens, ignoreDigitScript) {
       dParts.push(`<ins class="diff-ins">${dTxt}</ins>`);
       changedM.push(...mSlice);
       changedD.push(...dSlice);
+      if (op.i2 > op.i1) changedMRanges.push([op.i1, op.i2]);
+      if (op.j2 > op.j1) changedDRanges.push([op.j1, op.j2]);
       const mNums = mSlice.filter(isNumberOrCodeToken);
       const dNums = dSlice.filter(isNumberOrCodeToken);
       if (mNums.length || dNums.length) {
@@ -1308,8 +1345,67 @@ function renderWordDiff(mTokens, dTokens, ignoreDigitScript) {
     draftHtml: dParts.join(" "),
     changedM,
     changedD,
+    changedMRanges,
+    changedDRanges,
     changedNumbers,
   };
+}
+
+function computeDiffWordRects(block, tokenRanges) {
+  if (!block || !Array.isArray(block.lineBoxes) || !block.lineBoxes.length) {
+    return null;
+  }
+  if (!Array.isArray(tokenRanges) || tokenRanges.length === 0) {
+    return [];
+  }
+
+  const lineText = block.lineBoxes.map((l) => l.text).join(" ");
+  const norm = normalizeText(lineText);
+  const re = new RegExp(TOKEN_RE.source, "gu");
+  const tokOffsets = [];
+  let m;
+  while ((m = re.exec(norm)) !== null) {
+    tokOffsets.push({ start: m.index, end: m.index + m[0].length });
+  }
+  if (tokOffsets.length === 0) return block.rects || null;
+
+  // Map each lineBox to its character span inside lineText
+  const lineSpans = [];
+  let cursor = 0;
+  for (const lb of block.lineBoxes) {
+    const len = lb.text.length;
+    lineSpans.push({ lb, start: cursor, end: cursor + len });
+    cursor += len + 1;
+  }
+
+  const rawRects = [];
+  for (const [t1, t2] of tokenRanges) {
+    const sTok = tokOffsets[Math.min(t1, tokOffsets.length - 1)];
+    const eTok = tokOffsets[Math.min(Math.max(t1, t2 - 1), tokOffsets.length - 1)];
+    if (!sTok || !eTok) continue;
+    const cStart = sTok.start;
+    const cEnd = eTok.end;
+
+    for (const ls of lineSpans) {
+      const ovStart = Math.max(cStart, ls.start);
+      const ovEnd = Math.min(cEnd, ls.end);
+      if (ovEnd <= ovStart) continue;
+      const lineLen = Math.max(1, ls.end - ls.start);
+      const relStart = (ovStart - ls.start) / lineLen;
+      const relEnd = (ovEnd - ls.start) / lineLen;
+      const x = Math.max(0, ls.lb.x + relStart * ls.lb.w - 0.004);
+      const x2 = Math.min(1, ls.lb.x + relEnd * ls.lb.w + 0.004);
+      rawRects.push({
+        page: ls.lb.page,
+        x: Math.round(x * 10000) / 10000,
+        y: ls.lb.y,
+        w: Math.round(Math.max(0.014, x2 - x) * 10000) / 10000,
+        h: ls.lb.h,
+      });
+    }
+  }
+
+  return rawRects.length ? rawRects : block.rects || null;
 }
 
 function classifyModifiedBlock(mTokens, dTokens, changedM, changedD, similarity) {
@@ -1417,6 +1513,8 @@ function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
       draft_page: "—",
       master_rects: block.rects || null,
       draft_rects: null,
+      master_diff_rects: block.rects || null,
+      draft_diff_rects: null,
       master_text: block.text,
       draft_text: "",
       master_html: `<del class="diff-del">${esc}</del>`,
@@ -1448,6 +1546,8 @@ function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
       draft_page: block.page_label,
       master_rects: null,
       draft_rects: block.rects || null,
+      master_diff_rects: null,
+      draft_diff_rects: block.rects || null,
       master_text: "",
       draft_text: block.text,
       master_html: '<span class="empty-marker">— Not in Original —</span>',
@@ -1588,6 +1688,8 @@ export async function compareDocuments(
             draft_page: db.page_label,
             master_rects: mb.rects || null,
             draft_rects: db.rects || null,
+            master_diff_rects: computeDiffWordRects(mb, wd.changedMRanges),
+            draft_diff_rects: computeDiffWordRects(db, wd.changedDRanges),
             master_text: mb.text,
             draft_text: db.text,
             master_html: wd.masterHtml,

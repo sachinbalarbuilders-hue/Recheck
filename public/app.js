@@ -64,8 +64,9 @@ function createSideState() {
     builtDoc: null,
     slots: [],
     observer: null,
-    lastScrollTop: 0,
     currentPage: 1,
+    expectedScrollTop: null,
+    ignoreSyncUntil: 0,
   };
 }
 
@@ -74,7 +75,7 @@ const pdfViewState = {
   upd: createSideState(),
   activeRow: null,
   sessionToken: 0,
-  isSyncingScroll: false,
+  syncOffset: 0,
 };
 
 const CATEGORY_META = {
@@ -518,9 +519,11 @@ async function resetPdfViewerState(masterBuf, masterIsPdf, draftBuf, draftIsPdf)
     pdfViewState[key].buf = null;
     pdfViewState[key].isPdf = false;
     pdfViewState[key].doc = null;
-    pdfViewState[key].lastScrollTop = 0;
     pdfViewState[key].currentPage = 1;
+    pdfViewState[key].expectedScrollTop = null;
+    pdfViewState[key].ignoreSyncUntil = 0;
   }
+  pdfViewState.syncOffset = 0;
 
   pdfViewState.orig.buf = masterIsPdf ? masterBuf : null;
   pdfViewState.orig.isPdf = masterIsPdf;
@@ -737,12 +740,9 @@ function scrollSideToPage(sideKey, pageNum, firstHighlight, token) {
     targetTop = slot.stage.offsetTop + boxTopInStage - 60;
   }
 
-  pdfViewState.isSyncingScroll = true;
-  scrollEl.scrollTop = Math.max(0, targetTop);
-  st.lastScrollTop = scrollEl.scrollTop;
-  requestAnimationFrame(() => {
-    pdfViewState.isSyncingScroll = false;
-  });
+  st.ignoreSyncUntil = performance.now() + 80;
+  st.expectedScrollTop = Math.max(0, targetTop);
+  scrollEl.scrollTop = st.expectedScrollTop;
 
   // Render target page and immediate neighbors without waiting for IntersectionObserver tick
   for (const p of [clamped, clamped - 1, clamped + 1]) {
@@ -781,23 +781,39 @@ function wireSideScrollSync(sideKey) {
 
   scrollEl.addEventListener("scroll", () => {
     const cur = scrollEl.scrollTop;
-    const delta = cur - st.lastScrollTop;
-    st.lastScrollTop = cur;
     updateCurrentPageBadge(sideKey);
 
-    if (pdfViewState.isSyncingScroll || !pdfSyncPagesChk.checked || !otherSt.isPdf) return;
-    pdfViewState.isSyncingScroll = true;
-    otherScroll.scrollTop = Math.max(0, otherScroll.scrollTop + delta);
-    otherSt.lastScrollTop = otherScroll.scrollTop;
-    updateCurrentPageBadge(otherKey);
-    requestAnimationFrame(() => {
-      pdfViewState.isSyncingScroll = false;
-    });
+    if (
+      st.ignoreSyncUntil > performance.now() ||
+      (st.expectedScrollTop !== null && Math.abs(cur - st.expectedScrollTop) <= 2)
+    ) {
+      st.expectedScrollTop = null;
+      return;
+    }
+    st.expectedScrollTop = null;
+
+    if (!pdfSyncPagesChk.checked || !otherSt.isPdf) return;
+    const maxOther = Math.max(0, otherScroll.scrollHeight - otherScroll.clientHeight);
+    const desired =
+      sideKey === "orig" ? cur + pdfViewState.syncOffset : cur - pdfViewState.syncOffset;
+    const nextTop = Math.max(0, Math.min(maxOther, desired));
+    if (Math.abs(otherScroll.scrollTop - nextTop) > 1) {
+      otherSt.ignoreSyncUntil = performance.now() + 60;
+      otherSt.expectedScrollTop = nextTop;
+      otherScroll.scrollTop = nextTop;
+      updateCurrentPageBadge(otherKey);
+    }
   });
 }
 
 wireSideScrollSync("orig");
 wireSideScrollSync("upd");
+
+pdfSyncPagesChk.addEventListener("change", () => {
+  if (pdfSyncPagesChk.checked) {
+    pdfViewState.syncOffset = pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop;
+  }
+});
 
 async function openPdfModal(row = null) {
   const token = ++pdfViewState.sessionToken;
@@ -839,6 +855,8 @@ async function openPdfModal(row = null) {
         const hl2 = row ? applyHighlightsOnSide("upd", row.draft_rects, row.category) : null;
         scrollSideToPage("upd", p2, hl2, token);
       }
+      pdfViewState.syncOffset =
+        row && origOk && updOk ? pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop : 0;
     });
   } catch (err) {
     if (token === pdfViewState.sessionToken) {

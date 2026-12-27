@@ -1076,12 +1076,10 @@ function handleZoomChange(sideKey, nextZoom) {
 
 pdfSyncPagesChk.addEventListener("change", () => {
   if (!pdfSyncPagesChk.checked) return;
-  if (pdfViewState.upd.isPdf && pdfViewState.orig.isPdf && pdfViewState.upd.zoom !== pdfViewState.orig.zoom) {
-    applySideZoom("upd", pdfViewState.orig.zoom);
-  }
   for (const key of ["orig", "upd"]) {
     const st = pdfViewState[key];
     if (!st.isPdf) continue;
+    applySideZoom(key, 1.0);
     const { scrollEl } = getSideDom(key);
     scrollEl.scrollLeft = 0;
     scrollSideToPage(key, 1, null, pdfViewState.sessionToken);

@@ -151,22 +151,18 @@
           <span id="pdfModalSub" class="pdf-modal-sub">Rendered directly from embedded PDF fonts</span>
         </div>
         <div class="pdf-modal-controls">
-          <div class="pdf-change-nav" id="pdfChangeNav">
-            <button type="button" id="pdfPrevChangeBtn" class="btn btn-sm">&lsaquo; Prev</button>
-            <select id="pdfChangeSelect" class="pdf-change-select" aria-label="Jump to change"></select>
-            <button type="button" id="pdfNextChangeBtn" class="btn btn-sm">Next &rsaquo;</button>
-          </div>
           <label class="chk pdf-sync-chk">
             <input type="checkbox" id="pdfSyncPagesChk" checked>
             <span>Sync scroll</span>
           </label>
+          <button type="button" id="pdfToggleSidebarBtn" class="btn btn-sm">Changes (<span id="pdfSidebarToggleCount">0</span>)</button>
           <button type="button" id="pdfCloseBtn" class="btn btn-sm">Text Summary</button>
         </div>
       </div>
 
       <div id="pdfModalStatus" class="pdf-modal-status" style="display:none;"></div>
 
-      <div id="pdfSideBySide" class="pdf-side-grid">
+      <div id="pdfSideBySide" class="pdf-workspace">
         <div class="pdf-pane">
           <div class="pdf-pane-bar">
             <strong>Original Document</strong>
@@ -192,6 +188,20 @@
             <div id="pdfUpdMsg" class="pdf-pane-msg" style="display:none;"></div>
           </div>
         </div>
+
+        <aside id="pdfChangeSidebar" class="pdf-sidebar">
+          <div class="pdf-sidebar-head">
+            <strong>Change report (<span id="pdfChangeCount">0</span>)</strong>
+            <div class="pdf-nav">
+              <button type="button" id="pdfPrevChangeBtn" class="btn btn-sm" aria-label="Previous change">&lsaquo;</button>
+              <button type="button" id="pdfNextChangeBtn" class="btn btn-sm" aria-label="Next change">&rsaquo;</button>
+            </div>
+          </div>
+          <div class="pdf-sidebar-search">
+            <input type="search" id="pdfChangeSearch" class="pdf-sidebar-input" placeholder="Search text…">
+          </div>
+          <div id="pdfChangeList" class="pdf-sidebar-list"></div>
+        </aside>
       </div>
     </div>
   </div>

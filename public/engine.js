@@ -1299,27 +1299,48 @@ function renderWordDiff(mTokens, dTokens, ignoreDigitScript) {
   const changedD = [];
   const changedMRanges = [];
   const changedDRanges = [];
+  const editItems = [];
   const changedNumbers = [];
 
   for (const op of ops) {
     const mSlice = mTokens.slice(op.i1, op.i2);
     const dSlice = dTokens.slice(op.j1, op.j2);
-    const mTxt = escapeHtml(joinTokens(mSlice));
-    const dTxt = escapeHtml(joinTokens(dSlice));
+    const mRaw = joinTokens(mSlice);
+    const dRaw = joinTokens(dSlice);
+    const mTxt = escapeHtml(mRaw);
+    const dTxt = escapeHtml(dRaw);
 
     if (op.tag === "equal") {
       mParts.push(mTxt);
-      dParts.push(dTxt);
+      dParts.push(mTxt === dTxt ? dTxt : dTxt);
     } else if (op.tag === "delete") {
       mParts.push(`<del class="diff-del">${mTxt}</del>`);
       changedM.push(...mSlice);
       if (op.i2 > op.i1) changedMRanges.push([op.i1, op.i2]);
+      editItems.push({
+        kind: "delete",
+        mRange: [op.i1, op.i2],
+        dRange: null,
+        mAnchorRange: [op.i1, op.i2],
+        dAnchorRange: dTokens.length ? [Math.max(0, op.j1 - 1), Math.min(dTokens.length, op.j1 + 1)] : null,
+        mText: mRaw,
+        dText: "",
+      });
       const nums = mSlice.filter(isNumberOrCodeToken);
       if (nums.length) changedNumbers.push({ master: nums.join(" "), draft: "— (Removed)" });
     } else if (op.tag === "insert") {
       dParts.push(`<ins class="diff-ins">${dTxt}</ins>`);
       changedD.push(...dSlice);
       if (op.j2 > op.j1) changedDRanges.push([op.j1, op.j2]);
+      editItems.push({
+        kind: "insert",
+        mRange: null,
+        dRange: [op.j1, op.j2],
+        mAnchorRange: mTokens.length ? [Math.max(0, op.i1 - 1), Math.min(mTokens.length, op.i1 + 1)] : null,
+        dAnchorRange: [op.j1, op.j2],
+        mText: "",
+        dText: dRaw,
+      });
       const nums = dSlice.filter(isNumberOrCodeToken);
       if (nums.length) changedNumbers.push({ master: "— (Added)", draft: nums.join(" ") });
     } else if (op.tag === "replace") {
@@ -1329,6 +1350,15 @@ function renderWordDiff(mTokens, dTokens, ignoreDigitScript) {
       changedD.push(...dSlice);
       if (op.i2 > op.i1) changedMRanges.push([op.i1, op.i2]);
       if (op.j2 > op.j1) changedDRanges.push([op.j1, op.j2]);
+      editItems.push({
+        kind: "replace",
+        mRange: op.i2 > op.i1 ? [op.i1, op.i2] : null,
+        dRange: op.j2 > op.j1 ? [op.j1, op.j2] : null,
+        mAnchorRange: op.i2 > op.i1 ? [op.i1, op.i2] : null,
+        dAnchorRange: op.j2 > op.j1 ? [op.j1, op.j2] : null,
+        mText: mRaw,
+        dText: dRaw,
+      });
       const mNums = mSlice.filter(isNumberOrCodeToken);
       const dNums = dSlice.filter(isNumberOrCodeToken);
       if (mNums.length || dNums.length) {
@@ -1347,6 +1377,7 @@ function renderWordDiff(mTokens, dTokens, ignoreDigitScript) {
     changedD,
     changedMRanges,
     changedDRanges,
+    editItems,
     changedNumbers,
   };
 }
@@ -1529,7 +1560,7 @@ function subalignReplaceBlocks(mSlice, dSlice) {
   return pairs;
 }
 
-function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
+function appendUnmatchedBlock(rows, watchlist, counts, block, kind, changeReport) {
   const rowId = rows.length + 1;
   const nums = tokenize(block.text).filter(isNumberOrCodeToken);
   const esc = escapeHtml(block.text);
@@ -1556,6 +1587,20 @@ function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
     };
     rows.push(row);
     counts.deleted_clause++;
+    changeReport.push({
+      change_id: changeReport.length + 1,
+      row_id: rowId,
+      kind: "delete",
+      category: row.category,
+      master_page: block.page_label,
+      draft_page: null,
+      old_text: block.text,
+      new_text: "",
+      master_rects: block.rects || null,
+      draft_rects: null,
+      master_anchor_rects: block.rects || null,
+      draft_anchor_rects: null,
+    });
     for (const n of numItems) {
       watchlist.push({
         row_id: rowId,
@@ -1589,6 +1634,20 @@ function appendUnmatchedBlock(rows, watchlist, counts, block, kind) {
     };
     rows.push(row);
     counts.added_clause++;
+    changeReport.push({
+      change_id: changeReport.length + 1,
+      row_id: rowId,
+      kind: "insert",
+      category: row.category,
+      master_page: null,
+      draft_page: block.page_label,
+      old_text: "",
+      new_text: block.text,
+      master_rects: null,
+      draft_rects: block.rects || null,
+      master_anchor_rects: null,
+      draft_anchor_rects: block.rects || null,
+    });
     for (const n of numItems) {
       watchlist.push({
         row_id: rowId,
@@ -1630,6 +1689,7 @@ export async function compareDocuments(
   const ops = diffOpcodes(mKeys, dKeys);
   const rows = [];
   const watchlist = [];
+  const changeReport = [];
   const counts = {
     total_clauses: 0,
     identical: 0,
@@ -1664,11 +1724,11 @@ export async function compareDocuments(
       }
     } else if (op.tag === "delete") {
       for (let idx = op.i1; idx < op.i2; idx++) {
-        appendUnmatchedBlock(rows, watchlist, counts, mBlocks[idx], "deleted");
+        appendUnmatchedBlock(rows, watchlist, counts, mBlocks[idx], "deleted", changeReport);
       }
     } else if (op.tag === "insert") {
       for (let idx = op.j1; idx < op.j2; idx++) {
-        appendUnmatchedBlock(rows, watchlist, counts, dBlocks[idx], "added");
+        appendUnmatchedBlock(rows, watchlist, counts, dBlocks[idx], "added", changeReport);
       }
     } else if (op.tag === "replace") {
       const pairs = subalignReplaceBlocks(
@@ -1677,9 +1737,9 @@ export async function compareDocuments(
       );
       for (const [mb, db] of pairs) {
         if (mb && !db) {
-          appendUnmatchedBlock(rows, watchlist, counts, mb, "deleted");
+          appendUnmatchedBlock(rows, watchlist, counts, mb, "deleted", changeReport);
         } else if (!mb && db) {
-          appendUnmatchedBlock(rows, watchlist, counts, db, "added");
+          appendUnmatchedBlock(rows, watchlist, counts, db, "added", changeReport);
         } else if (mb && db) {
           const rowId = rows.length + 1;
           const mToks = tokenize(mb.text);
@@ -1730,6 +1790,26 @@ export async function compareDocuments(
             notes: cls.note,
           });
           counts[cls.category]++;
+          for (const ed of wd.editItems) {
+            const mR = ed.mRange ? computeDiffWordRects(mb, [ed.mRange]) : [];
+            const dR = ed.dRange ? computeDiffWordRects(db, [ed.dRange]) : [];
+            const mAnc = ed.mAnchorRange ? computeDiffWordRects(mb, [ed.mAnchorRange]) : mb.rects;
+            const dAnc = ed.dAnchorRange ? computeDiffWordRects(db, [ed.dAnchorRange]) : db.rects;
+            changeReport.push({
+              change_id: changeReport.length + 1,
+              row_id: rowId,
+              kind: ed.kind,
+              category: cls.category,
+              master_page: mAnc?.[0]?.page ? String(mAnc[0].page) : mb.page_label,
+              draft_page: dAnc?.[0]?.page ? String(dAnc[0].page) : db.page_label,
+              old_text: ed.mText,
+              new_text: ed.dText,
+              master_rects: mR,
+              draft_rects: dR,
+              master_anchor_rects: mAnc || mb.rects || null,
+              draft_anchor_rects: dAnc || db.rects || null,
+            });
+          }
           for (const n of wd.changedNumbers) {
             watchlist.push({
               row_id: rowId,
@@ -1756,6 +1836,7 @@ export async function compareDocuments(
     draft_info: dRes.fontReport,
     summary: counts,
     rows,
+    change_report: changeReport,
     number_watchlist: watchlist,
     elapsed_ms: Math.round((performance.now() - started) * 10) / 10,
     generated_at: new Date().toLocaleString(),

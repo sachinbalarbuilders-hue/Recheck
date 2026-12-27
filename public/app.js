@@ -33,8 +33,13 @@ const pdfModal = document.getElementById("pdfModal");
 const pdfModalTitle = document.getElementById("pdfModalTitle");
 const pdfModalSub = document.getElementById("pdfModalSub");
 const pdfPrevChangeBtn = document.getElementById("pdfPrevChangeBtn");
-const pdfChangeSelect = document.getElementById("pdfChangeSelect");
 const pdfNextChangeBtn = document.getElementById("pdfNextChangeBtn");
+const pdfToggleSidebarBtn = document.getElementById("pdfToggleSidebarBtn");
+const pdfSidebarToggleCount = document.getElementById("pdfSidebarToggleCount");
+const pdfSideBySide = document.getElementById("pdfSideBySide");
+const pdfChangeCount = document.getElementById("pdfChangeCount");
+const pdfChangeSearch = document.getElementById("pdfChangeSearch");
+const pdfChangeList = document.getElementById("pdfChangeList");
 const pdfSyncPagesChk = document.getElementById("pdfSyncPagesChk");
 const pdfCloseBtn = document.getElementById("pdfCloseBtn");
 const pdfModalStatus = document.getElementById("pdfModalStatus");
@@ -73,7 +78,7 @@ function createSideState() {
 const pdfViewState = {
   orig: createSideState(),
   upd: createSideState(),
-  activeRow: null,
+  activeChange: null,
   sessionToken: 0,
   syncOffset: 0,
 };
@@ -291,7 +296,7 @@ form.addEventListener("submit", async (e) => {
     statusText.textContent = `Done in ${data.elapsed_ms} ms (processed locally in browser)`;
 
     if (pdfViewState.orig.isPdf || pdfViewState.upd.isPdf) {
-      const firstChange = (data.rows || []).find((r) => r.category !== "identical") || null;
+      const firstChange = (data.change_report || [])[0] || null;
       await openPdfModal(firstChange);
     }
   } catch (err) {
@@ -699,25 +704,25 @@ async function ensureSideBuilt(sideKey, token) {
   return true;
 }
 
-function applyAllPdfChangeMarkers(sideKey, activeRowId) {
+function applyAllPdfChangeMarkers(sideKey, activeChangeId) {
   const st = pdfViewState[sideKey];
   for (const slot of st.slots) {
     slot.hl.innerHTML = "";
   }
-  const changedRows = (lastReport?.rows || []).filter((r) => r.category !== "identical");
+  const items = lastReport?.change_report || [];
   const isOrig = sideKey === "orig";
   let activeWordTarget = null;
-  let activeFallbackTarget = null;
+  let activeAnchorTarget = null;
 
-  for (const row of changedRows) {
-    const isActive = activeRowId === row.row_id;
-    const clauseRects = isOrig ? row.master_rects : row.draft_rects;
-    const wordRects = isOrig ? row.master_diff_rects : row.draft_diff_rects;
+  for (const item of items) {
+    const isActive = activeChangeId === item.change_id;
+    const wordRects = isOrig ? item.master_rects : item.draft_rects;
+    const anchorRects = isOrig ? item.master_anchor_rects : item.draft_anchor_rects;
 
-    if (isActive && !activeFallbackTarget && Array.isArray(clauseRects) && clauseRects.length) {
-      const r0 = clauseRects[0];
+    if (isActive && !activeAnchorTarget && Array.isArray(anchorRects) && anchorRects.length) {
+      const r0 = anchorRects[0];
       const slot = st.slots[r0.page - 1];
-      if (slot) activeFallbackTarget = { slot, yPct: r0.y };
+      if (slot) activeAnchorTarget = { slot, yPct: r0.y };
     }
 
     if (Array.isArray(wordRects)) {
@@ -726,8 +731,8 @@ function applyAllPdfChangeMarkers(sideKey, activeRowId) {
         if (!slot) continue;
         const box = document.createElement("div");
         box.className = `pdf-hl-word ${isOrig ? "is-orig" : "is-upd"}${isActive ? " is-active" : ""}`;
-        box.dataset.row = String(row.row_id);
-        box.title = `Clause #${row.row_id}: ${row.notes}`;
+        box.dataset.change = String(item.change_id);
+        box.title = `Change #${item.change_id}`;
         box.style.left = `${(r.x * 100).toFixed(3)}%`;
         box.style.top = `${(r.y * 100).toFixed(3)}%`;
         box.style.width = `${(r.w * 100).toFixed(3)}%`;
@@ -737,57 +742,110 @@ function applyAllPdfChangeMarkers(sideKey, activeRowId) {
       }
     }
   }
-  return activeWordTarget || activeFallbackTarget;
+  return activeWordTarget || activeAnchorTarget;
 }
 
-function updateChangeNavUi(row) {
-  const changedRows = (lastReport?.rows || []).filter((r) => r.category !== "identical");
-  const total = changedRows.length;
-  pdfPrevChangeBtn.disabled = total <= 1;
-  pdfNextChangeBtn.disabled = total <= 1;
-  pdfChangeSelect.disabled = total === 0;
+function renderChangeReportSidebar(activeChange) {
+  const allItems = lastReport?.change_report || [];
+  const query = pdfChangeSearch.value.trim().toLowerCase();
+  const filtered = query
+    ? allItems.filter(
+        (c) =>
+          (c.old_text || "").toLowerCase().includes(query) ||
+          (c.new_text || "").toLowerCase().includes(query)
+      )
+    : allItems;
 
-  if (total === 0) {
-    pdfChangeSelect.innerHTML = '<option value="">0 changes (100% match)</option>';
+  pdfChangeCount.textContent = String(allItems.length);
+  pdfSidebarToggleCount.textContent = String(allItems.length);
+  pdfPrevChangeBtn.disabled = allItems.length <= 1;
+  pdfNextChangeBtn.disabled = allItems.length <= 1;
+
+  if (!filtered.length) {
+    pdfChangeList.innerHTML =
+      allItems.length === 0
+        ? '<div class="cr-empty">No differences found. Both documents match 100%.</div>'
+        : '<div class="cr-empty">No changes match your search.</div>';
     return;
   }
 
-  pdfChangeSelect.innerHTML = changedRows
-    .map((r, i) => {
-      const label = CATEGORY_META[r.category]?.label || r.category;
-      const pText = r.master_page === r.draft_page ? `p.${r.draft_page}` : `p.${r.master_page}→${r.draft_page}`;
-      return `<option value="${r.row_id}">Change ${i + 1}/${total} (${escapeHtml(pText)} · ${escapeHtml(label)})</option>`;
-    })
-    .join("");
+  const kindLabel = {
+    insert: { text: "Addition", cls: "cr-kind-insert" },
+    delete: { text: "Deletion", cls: "cr-kind-delete" },
+    replace: { text: "Modified", cls: "cr-kind-replace" },
+  };
 
-  if (row) {
-    pdfChangeSelect.value = String(row.row_id);
+  let lastGroupPage = "";
+  const chunks = [];
+  for (const c of filtered) {
+    const pageDisplay = c.draft_page || c.master_page || "—";
+    if (pageDisplay !== lastGroupPage) {
+      lastGroupPage = pageDisplay;
+      chunks.push(`<div class="cr-page-hdr">Page ${escapeHtml(pageDisplay)}</div>`);
+    }
+    const km = kindLabel[c.kind] || { text: "Change", cls: "cr-kind-replace" };
+    const isActive = activeChange && activeChange.change_id === c.change_id;
+    const pPair =
+      c.master_page && c.draft_page && c.master_page !== c.draft_page
+        ? `Orig p.${c.master_page} → Upd p.${c.draft_page}`
+        : "";
+    const oldHtml = c.old_text
+      ? `<div class="cr-box cr-box-old" lang="gu">${escapeHtml(c.old_text)}</div>`
+      : "";
+    const newHtml = c.new_text
+      ? `<div class="cr-box cr-box-new" lang="gu">${escapeHtml(c.new_text)}</div>`
+      : "";
+
+    chunks.push(`
+      <button type="button" class="cr-card${isActive ? " is-active" : ""}" data-change="${c.change_id}">
+        <div class="cr-card-top">
+          <span class="${km.cls}">${km.text}</span>
+          ${pPair ? `<span class="cr-card-pages">${escapeHtml(pPair)}</span>` : ""}
+        </div>
+        ${oldHtml}
+        ${newHtml}
+      </button>`);
+  }
+
+  pdfChangeList.innerHTML = chunks.join("");
+  if (activeChange) {
+    const activeCard = pdfChangeList.querySelector(`.cr-card[data-change="${activeChange.change_id}"]`);
+    if (activeCard) activeCard.scrollIntoView({ block: "nearest" });
   }
 }
 
-function selectActiveClauseInModal(row, token = pdfViewState.sessionToken, shouldScroll = true) {
-  pdfViewState.activeRow = row;
-  updateChangeNavUi(row);
+function selectActiveChangeInModal(changeItem, token = pdfViewState.sessionToken, shouldScroll = true) {
+  pdfViewState.activeChange = changeItem;
+  renderChangeReportSidebar(changeItem);
 
-  if (row) {
-    pdfModalTitle.textContent = `Visual PDF Comparison — Clause #${row.row_id}`;
-    pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page}`;
+  const total = (lastReport?.change_report || []).length;
+  if (changeItem) {
+    const pDisp = changeItem.draft_page || changeItem.master_page || "1";
+    pdfModalTitle.textContent = "Visual PDF Comparison";
+    pdfModalSub.textContent = `Showing Change #${changeItem.change_id} of ${total} (Page ${pDisp})`;
   } else {
     pdfModalTitle.textContent = "Visual PDF Comparison";
-    pdfModalSub.textContent = "All differences highlighted in red (Original) and green (Updated)";
+    pdfModalSub.textContent =
+      total === 0
+        ? "No differences found — both documents match 100%"
+        : `${total} changes highlighted on pages`;
   }
 
-  const activeId = row ? row.row_id : null;
+  const activeId = changeItem ? changeItem.change_id : null;
   const hl1 = pdfViewState.orig.isPdf ? applyAllPdfChangeMarkers("orig", activeId) : null;
   const hl2 = pdfViewState.upd.isPdf ? applyAllPdfChangeMarkers("upd", activeId) : null;
 
   if (!shouldScroll) return;
-  const p1 = row ? parseFirstPage(row.master_page) || parseFirstPage(row.draft_page) || 1 : 1;
-  const p2 = row ? parseFirstPage(row.draft_page) || parseFirstPage(row.master_page) || 1 : 1;
+  const p1 = changeItem
+    ? parseFirstPage(changeItem.master_page) || parseFirstPage(changeItem.draft_page) || 1
+    : 1;
+  const p2 = changeItem
+    ? parseFirstPage(changeItem.draft_page) || parseFirstPage(changeItem.master_page) || 1
+    : 1;
   if (pdfViewState.orig.isPdf) scrollSideToPage("orig", p1, hl1, token);
   if (pdfViewState.upd.isPdf) scrollSideToPage("upd", p2, hl2, token);
   pdfViewState.syncOffset =
-    row && pdfViewState.orig.isPdf && pdfViewState.upd.isPdf
+    changeItem && pdfViewState.orig.isPdf && pdfViewState.upd.isPdf
       ? pdfUpdScroll.scrollTop - pdfOrigScroll.scrollTop
       : 0;
 }
@@ -885,20 +943,12 @@ pdfSyncPagesChk.addEventListener("change", () => {
   }
 });
 
-async function openPdfModal(row = null) {
+async function openPdfModal(changeItem = null) {
   const token = ++pdfViewState.sessionToken;
-  pdfViewState.activeRow = row;
+  pdfViewState.activeChange = changeItem;
   pdfModalStatus.style.display = "none";
-
-  // If opened from top button and there is at least 1 change, show count/controls right away
-  updateChangeNavUi(row);
-  if (row) {
-    pdfModalTitle.textContent = `Visual PDF Comparison — Clause #${row.row_id}`;
-    pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page}`;
-  } else {
-    pdfModalTitle.textContent = "Visual PDF Comparison";
-    pdfModalSub.textContent = "All differences highlighted in red (Original) and green (Updated)";
-  }
+  pdfChangeSearch.value = "";
+  renderChangeReportSidebar(changeItem);
 
   pdfModal.style.display = "flex";
   document.body.style.overflow = "hidden";
@@ -913,7 +963,7 @@ async function openPdfModal(row = null) {
     requestAnimationFrame(() => {
       if (token !== pdfViewState.sessionToken) return;
       if (origOk || updOk) {
-        selectActiveClauseInModal(row, token, true);
+        selectActiveChangeInModal(changeItem, token, true);
       }
     });
   } catch (err) {
@@ -924,37 +974,43 @@ async function openPdfModal(row = null) {
   }
 }
 
-function stepChangedClause(delta) {
-  const changedRows = (lastReport?.rows || []).filter((r) => r.category !== "identical");
-  if (!changedRows.length) return;
-  const curIdx = pdfViewState.activeRow
-    ? changedRows.findIndex((r) => r.row_id === pdfViewState.activeRow.row_id)
+function stepChangeItem(delta) {
+  const items = lastReport?.change_report || [];
+  if (!items.length) return;
+  const curIdx = pdfViewState.activeChange
+    ? items.findIndex((c) => c.change_id === pdfViewState.activeChange.change_id)
     : -1;
   const nextIdx =
     curIdx < 0
       ? delta > 0
         ? 0
-        : changedRows.length - 1
-      : (curIdx + delta + changedRows.length) % changedRows.length;
-  selectActiveClauseInModal(changedRows[nextIdx], pdfViewState.sessionToken, true);
+        : items.length - 1
+      : (curIdx + delta + items.length) % items.length;
+  selectActiveChangeInModal(items[nextIdx], pdfViewState.sessionToken, true);
 }
 
-pdfPrevChangeBtn.addEventListener("click", () => stepChangedClause(-1));
-pdfNextChangeBtn.addEventListener("click", () => stepChangedClause(1));
-pdfChangeSelect.addEventListener("change", () => {
-  if (!lastReport) return;
-  const rowId = parseInt(pdfChangeSelect.value, 10);
-  const row = (lastReport.rows || []).find((r) => r.row_id === rowId);
-  if (row) selectActiveClauseInModal(row, pdfViewState.sessionToken, true);
+pdfPrevChangeBtn.addEventListener("click", () => stepChangeItem(-1));
+pdfNextChangeBtn.addEventListener("click", () => stepChangeItem(1));
+pdfChangeSearch.addEventListener("input", () => renderChangeReportSidebar(pdfViewState.activeChange));
+pdfToggleSidebarBtn.addEventListener("click", () => {
+  pdfSideBySide.classList.toggle("is-sidebar-hidden");
+});
+
+pdfChangeList.addEventListener("click", (e) => {
+  const card = e.target.closest(".cr-card[data-change]");
+  if (!card || !lastReport) return;
+  const changeId = parseInt(card.dataset.change, 10);
+  const item = (lastReport.change_report || []).find((c) => c.change_id === changeId);
+  if (item) selectActiveChangeInModal(item, pdfViewState.sessionToken, true);
 });
 
 [pdfOrigPages, pdfUpdPages].forEach((container) => {
   container.addEventListener("click", (e) => {
-    const box = e.target.closest("[data-row]");
+    const box = e.target.closest("[data-change]");
     if (!box || !lastReport) return;
-    const rowId = parseInt(box.dataset.row, 10);
-    const row = (lastReport.rows || []).find((r) => r.row_id === rowId);
-    if (row) selectActiveClauseInModal(row, pdfViewState.sessionToken, false);
+    const changeId = parseInt(box.dataset.change, 10);
+    const item = (lastReport.change_report || []).find((c) => c.change_id === changeId);
+    if (item) selectActiveChangeInModal(item, pdfViewState.sessionToken, false);
   });
 });
 
@@ -973,7 +1029,7 @@ function closePdfModal() {
 }
 
 visualCompareBtn.addEventListener("click", () => {
-  const firstChange = (lastReport?.rows || []).find((r) => r.category !== "identical") || null;
+  const firstChange = (lastReport?.change_report || [])[0] || null;
   openPdfModal(firstChange);
 });
 pdfCloseBtn.addEventListener("click", closePdfModal);
@@ -985,8 +1041,8 @@ diffList.addEventListener("click", (e) => {
   const btn = e.target.closest(".view-pdf-btn");
   if (!btn || !lastReport) return;
   const rowId = parseInt(btn.dataset.row, 10);
-  const row = (lastReport.rows || []).find((r) => r.row_id === rowId);
-  if (row) openPdfModal(row);
+  const item = (lastReport.change_report || []).find((c) => c.row_id === rowId) || null;
+  openPdfModal(item);
 });
 
 pdfOrigPageInput.addEventListener("change", () => {

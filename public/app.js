@@ -32,61 +32,49 @@ const printBtn = document.getElementById("printBtn");
 const pdfModal = document.getElementById("pdfModal");
 const pdfModalTitle = document.getElementById("pdfModalTitle");
 const pdfModalSub = document.getElementById("pdfModalSub");
-const pdfModeTabs = document.getElementById("pdfModeTabs");
-const pdfOverlayModeBtn = document.getElementById("pdfOverlayModeBtn");
 const pdfSyncPagesChk = document.getElementById("pdfSyncPagesChk");
 const pdfCloseBtn = document.getElementById("pdfCloseBtn");
 const pdfClauseStrip = document.getElementById("pdfClauseStrip");
 const pdfClauseOrigHtml = document.getElementById("pdfClauseOrigHtml");
 const pdfClauseUpdHtml = document.getElementById("pdfClauseUpdHtml");
 const pdfModalStatus = document.getElementById("pdfModalStatus");
-const pdfSideBySide = document.getElementById("pdfSideBySide");
-const pdfOverlayWrap = document.getElementById("pdfOverlayWrap");
 
-const pdfOrigPrevBtn = document.getElementById("pdfOrigPrevBtn");
-const pdfOrigNextBtn = document.getElementById("pdfOrigNextBtn");
 const pdfOrigPageInput = document.getElementById("pdfOrigPageInput");
 const pdfOrigTotal = document.getElementById("pdfOrigTotal");
 const pdfOrigScroll = document.getElementById("pdfOrigScroll");
-const pdfOrigStage = document.getElementById("pdfOrigStage");
-const pdfOrigCanvas = document.getElementById("pdfOrigCanvas");
-const pdfOrigHl = document.getElementById("pdfOrigHl");
+const pdfOrigPages = document.getElementById("pdfOrigPages");
 const pdfOrigMsg = document.getElementById("pdfOrigMsg");
 
-const pdfUpdPrevBtn = document.getElementById("pdfUpdPrevBtn");
-const pdfUpdNextBtn = document.getElementById("pdfUpdNextBtn");
 const pdfUpdPageInput = document.getElementById("pdfUpdPageInput");
 const pdfUpdTotal = document.getElementById("pdfUpdTotal");
 const pdfUpdScroll = document.getElementById("pdfUpdScroll");
-const pdfUpdStage = document.getElementById("pdfUpdStage");
-const pdfUpdCanvas = document.getElementById("pdfUpdCanvas");
-const pdfUpdHl = document.getElementById("pdfUpdHl");
+const pdfUpdPages = document.getElementById("pdfUpdPages");
 const pdfUpdMsg = document.getElementById("pdfUpdMsg");
-
-const pdfOverlayPagesLabel = document.getElementById("pdfOverlayPagesLabel");
-const pdfOverlayCanvas = document.getElementById("pdfOverlayCanvas");
-const pdfOvPrevBtn = document.getElementById("pdfOvPrevBtn");
-const pdfOvNextBtn = document.getElementById("pdfOvNextBtn");
 
 let lastReport = null;
 let currentFilter = "changes";
 let droppedMasterFile = null;
 let droppedDraftFile = null;
 
+function createSideState() {
+  return {
+    buf: null,
+    isPdf: false,
+    doc: null,
+    builtDoc: null,
+    slots: [],
+    observer: null,
+    lastScrollTop: 0,
+    currentPage: 1,
+  };
+}
+
 const pdfViewState = {
-  masterBuf: null,
-  draftBuf: null,
-  masterIsPdf: false,
-  draftIsPdf: false,
-  masterDoc: null,
-  draftDoc: null,
-  origPage: 1,
-  updPage: 1,
-  mode: "side",
+  orig: createSideState(),
+  upd: createSideState(),
   activeRow: null,
-  origRenderTask: null,
-  updRenderTask: null,
-  renderToken: 0,
+  sessionToken: 0,
+  isSyncingScroll: false,
 };
 
 const CATEGORY_META = {
@@ -388,7 +376,7 @@ function renderReport(data) {
     watchlistTbody.innerHTML = "";
   }
 
-  const anyPdf = pdfViewState.masterIsPdf || pdfViewState.draftIsPdf;
+  const anyPdf = pdfViewState.orig.isPdf || pdfViewState.upd.isPdf;
   visualCompareBtn.style.display = anyPdf ? "inline-flex" : "none";
 
   renderRows();
@@ -434,14 +422,14 @@ function renderRows() {
     return;
   }
 
-  const anyPdf = pdfViewState.masterIsPdf || pdfViewState.draftIsPdf;
+  const anyPdf = pdfViewState.orig.isPdf || pdfViewState.upd.isPdf;
   const rowsHtml = filtered
     .map((r) => {
       const meta = CATEGORY_META[r.category] || { label: r.category, tagClass: "", rowClass: "" };
       const canViewPdf =
         anyPdf &&
-        ((pdfViewState.masterIsPdf && parseFirstPage(r.master_page)) ||
-          (pdfViewState.draftIsPdf && parseFirstPage(r.draft_page)));
+        ((pdfViewState.orig.isPdf && parseFirstPage(r.master_page)) ||
+          (pdfViewState.upd.isPdf && parseFirstPage(r.draft_page)));
       const pdfBtnHtml = canViewPdf
         ? `<button type="button" class="btn btn-sm view-pdf-btn" data-row="${r.row_id}">View PDF</button>`
         : "";
@@ -482,60 +470,233 @@ function parseFirstPage(pageLabel) {
   return m ? parseInt(m[0], 10) : null;
 }
 
+function getSideDom(sideKey) {
+  if (sideKey === "orig") {
+    return {
+      scrollEl: pdfOrigScroll,
+      pagesEl: pdfOrigPages,
+      msgEl: pdfOrigMsg,
+      inputEl: pdfOrigPageInput,
+      totalEl: pdfOrigTotal,
+    };
+  }
+  return {
+    scrollEl: pdfUpdScroll,
+    pagesEl: pdfUpdPages,
+    msgEl: pdfUpdMsg,
+    inputEl: pdfUpdPageInput,
+    totalEl: pdfUpdTotal,
+  };
+}
+
+function cleanupSideObserver(sideKey) {
+  const st = pdfViewState[sideKey];
+  if (st.observer) {
+    st.observer.disconnect();
+    st.observer = null;
+  }
+  for (const slot of st.slots) {
+    if (slot.renderTask) {
+      try { slot.renderTask.cancel(); } catch {}
+      slot.renderTask = null;
+    }
+  }
+  st.slots = [];
+  st.builtDoc = null;
+  getSideDom(sideKey).pagesEl.innerHTML = "";
+}
+
 async function resetPdfViewerState(masterBuf, masterIsPdf, draftBuf, draftIsPdf) {
-  if (pdfViewState.masterDoc) {
-    try {
-      await pdfViewState.masterDoc.destroy();
-    } catch {}
+  pdfViewState.sessionToken++;
+  cleanupSideObserver("orig");
+  cleanupSideObserver("upd");
+
+  for (const key of ["orig", "upd"]) {
+    if (pdfViewState[key].doc) {
+      try { await pdfViewState[key].doc.destroy(); } catch {}
+    }
+    pdfViewState[key].buf = null;
+    pdfViewState[key].isPdf = false;
+    pdfViewState[key].doc = null;
+    pdfViewState[key].lastScrollTop = 0;
+    pdfViewState[key].currentPage = 1;
   }
-  if (pdfViewState.draftDoc) {
-    try {
-      await pdfViewState.draftDoc.destroy();
-    } catch {}
-  }
-  pdfViewState.masterBuf = masterIsPdf ? masterBuf : null;
-  pdfViewState.draftBuf = draftIsPdf ? draftBuf : null;
-  pdfViewState.masterIsPdf = masterIsPdf;
-  pdfViewState.draftIsPdf = draftIsPdf;
-  pdfViewState.masterDoc = null;
-  pdfViewState.draftDoc = null;
-  pdfViewState.origPage = 1;
-  pdfViewState.updPage = 1;
-  pdfViewState.mode = "side";
+
+  pdfViewState.orig.buf = masterIsPdf ? masterBuf : null;
+  pdfViewState.orig.isPdf = masterIsPdf;
+  pdfViewState.upd.buf = draftIsPdf ? draftBuf : null;
+  pdfViewState.upd.isPdf = draftIsPdf;
   pdfViewState.activeRow = null;
 }
 
-async function ensurePdfDoc(side) {
-  const isOrig = side === "orig";
-  const docKey = isOrig ? "masterDoc" : "draftDoc";
-  const bufKey = isOrig ? "masterBuf" : "draftBuf";
-  if (pdfViewState[docKey]) return pdfViewState[docKey];
-  const buf = pdfViewState[bufKey];
-  if (!buf) return null;
+async function ensurePdfDoc(sideKey) {
+  const st = pdfViewState[sideKey];
+  if (st.doc) return st.doc;
+  if (!st.buf) return null;
   const task = pdfjsLib.getDocument({
-    data: new Uint8Array(buf.slice(0)),
+    data: new Uint8Array(st.buf.slice(0)),
     useSystemFonts: true,
     disableFontFace: false,
   });
-  pdfViewState[docKey] = await task.promise;
-  return pdfViewState[docKey];
+  st.doc = await task.promise;
+  return st.doc;
 }
 
-function setModalMode(mode) {
-  const canOverlay = pdfViewState.masterIsPdf && pdfViewState.draftIsPdf;
-  pdfViewState.mode = mode === "overlay" && canOverlay ? "overlay" : "side";
-  pdfModeTabs.querySelectorAll(".tab").forEach((t) => {
-    t.classList.toggle("active", t.dataset.mode === pdfViewState.mode);
-  });
-  pdfSideBySide.style.display = pdfViewState.mode === "side" ? "grid" : "none";
-  pdfOverlayWrap.style.display = pdfViewState.mode === "overlay" ? "flex" : "none";
+async function renderSlotPage(sideKey, pageNum, token) {
+  const st = pdfViewState[sideKey];
+  const slot = st.slots[pageNum - 1];
+  if (!slot || slot.rendered || slot.rendering || !st.doc || token !== pdfViewState.sessionToken) return;
+  slot.rendering = true;
+
+  try {
+    const page = await st.doc.getPage(pageNum);
+    if (token !== pdfViewState.sessionToken || pdfModal.style.display === "none") return;
+
+    const scale = Math.min(1.8, Math.max(1.3, window.devicePixelRatio || 1.4));
+    const viewport = page.getViewport({ scale });
+    const canvas = slot.canvas;
+    canvas.width = Math.floor(viewport.width);
+    canvas.height = Math.floor(viewport.height);
+    const ctx = canvas.getContext("2d");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+    const task = page.render({ canvasContext: ctx, viewport });
+    slot.renderTask = task;
+    await task.promise;
+    if (token === pdfViewState.sessionToken) {
+      slot.rendered = true;
+    }
+  } catch (err) {
+    if (err?.name !== "RenderingCancelledException") {
+      pdfModalStatus.textContent = `Could not render page ${pageNum}: ${err.message}`;
+      pdfModalStatus.style.display = "block";
+    }
+  } finally {
+    slot.rendering = false;
+    slot.renderTask = null;
+  }
 }
 
-function renderHighlightBoxes(hlEl, scrollEl, rects, pageNum, category) {
-  hlEl.innerHTML = "";
-  if (!Array.isArray(rects) || rects.length === 0) return;
-  const pageRects = rects.filter((r) => r.page === pageNum);
-  if (pageRects.length === 0) return;
+function trimFarCanvases(sideKey, centerPage) {
+  const st = pdfViewState[sideKey];
+  if (st.slots.length <= 24) return;
+  for (const slot of st.slots) {
+    if (slot.rendered && Math.abs(slot.pageNum - centerPage) > 12) {
+      if (slot.renderTask) {
+        try { slot.renderTask.cancel(); } catch {}
+        slot.renderTask = null;
+      }
+      slot.canvas.width = 0;
+      slot.canvas.height = 0;
+      slot.rendered = false;
+    }
+  }
+}
+
+async function ensureSideBuilt(sideKey, token) {
+  const st = pdfViewState[sideKey];
+  const { scrollEl, pagesEl, msgEl, inputEl, totalEl } = getSideDom(sideKey);
+
+  if (!st.isPdf) {
+    cleanupSideObserver(sideKey);
+    pagesEl.style.display = "none";
+    msgEl.style.display = "block";
+    msgEl.textContent =
+      "This document is a Word (.docx) file. Inspect its text diff above, or scroll the PDF on the other pane.";
+    totalEl.textContent = "—";
+    inputEl.value = 1;
+    inputEl.disabled = true;
+    return false;
+  }
+
+  pagesEl.style.display = "flex";
+  msgEl.style.display = "none";
+  inputEl.disabled = false;
+
+  const doc = await ensurePdfDoc(sideKey);
+  if (!doc || token !== pdfViewState.sessionToken) return false;
+
+  if (st.builtDoc === doc && st.slots.length === doc.numPages) {
+    return true;
+  }
+
+  cleanupSideObserver(sideKey);
+  st.builtDoc = doc;
+  totalEl.textContent = String(doc.numPages);
+  inputEl.max = String(doc.numPages);
+
+  // Measure page aspect ratios in parallel so every page slot keeps exact height before rendering
+  const pageNums = Array.from({ length: doc.numPages }, (_, i) => i + 1);
+  const aspects = await Promise.all(
+    pageNums.map(async (pNo) => {
+      const p = await doc.getPage(pNo);
+      const vp = p.getViewport({ scale: 1 });
+      return `${vp.width || 595} / ${vp.height || 842}`;
+    })
+  );
+  if (token !== pdfViewState.sessionToken) return false;
+
+  const frag = document.createDocumentFragment();
+  for (let i = 0; i < doc.numPages; i++) {
+    const pNo = i + 1;
+    const slotEl = document.createElement("div");
+    slotEl.className = "pdf-page-slot";
+    slotEl.dataset.page = String(pNo);
+
+    const cap = document.createElement("div");
+    cap.className = "pdf-page-cap";
+    cap.textContent = `Page ${pNo} of ${doc.numPages}`;
+
+    const stage = document.createElement("div");
+    stage.className = "pdf-page-stage";
+    stage.style.aspectRatio = aspects[i];
+
+    const canvas = document.createElement("canvas");
+    const hl = document.createElement("div");
+    hl.className = "pdf-hl-layer";
+
+    stage.appendChild(canvas);
+    stage.appendChild(hl);
+    slotEl.appendChild(cap);
+    slotEl.appendChild(stage);
+    frag.appendChild(slotEl);
+
+    st.slots.push({
+      pageNum: pNo,
+      slotEl,
+      stage,
+      canvas,
+      hl,
+      rendered: false,
+      rendering: false,
+      renderTask: null,
+    });
+  }
+  pagesEl.appendChild(frag);
+
+  st.observer = new IntersectionObserver(
+    (entries) => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const pNo = parseInt(entry.target.dataset.page, 10);
+        if (pNo) renderSlotPage(sideKey, pNo, pdfViewState.sessionToken);
+      }
+    },
+    { root: scrollEl, rootMargin: "700px 0px" }
+  );
+  for (const slot of st.slots) {
+    st.observer.observe(slot.slotEl);
+  }
+  return true;
+}
+
+function applyHighlightsOnSide(sideKey, rects, category) {
+  const st = pdfViewState[sideKey];
+  for (const slot of st.slots) {
+    slot.hl.innerHTML = "";
+  }
+  if (!Array.isArray(rects) || rects.length === 0) return null;
 
   const extraClass =
     category === "deleted_clause" || category === "clause_alert"
@@ -544,248 +705,158 @@ function renderHighlightBoxes(hlEl, scrollEl, rects, pageNum, category) {
         ? "is-ins"
         : "";
 
-  for (const r of pageRects) {
+  let firstBox = null;
+  for (const r of rects) {
+    const slot = st.slots[r.page - 1];
+    if (!slot) continue;
     const box = document.createElement("div");
     box.className = `pdf-hl-box ${extraClass}`.trim();
     box.style.left = `${(r.x * 100).toFixed(3)}%`;
     box.style.top = `${(r.y * 100).toFixed(3)}%`;
     box.style.width = `${(r.w * 100).toFixed(3)}%`;
     box.style.height = `${(r.h * 100).toFixed(3)}%`;
-    hlEl.appendChild(box);
+    slot.hl.appendChild(box);
+    if (!firstBox) firstBox = { slot, box };
+  }
+  return firstBox;
+}
+
+function scrollSideToPage(sideKey, pageNum, firstHighlight, token) {
+  const st = pdfViewState[sideKey];
+  const { scrollEl, inputEl } = getSideDom(sideKey);
+  if (!st.slots.length) return;
+
+  const clamped = Math.max(1, Math.min(st.slots.length, pageNum || 1));
+  const slot = st.slots[clamped - 1];
+  st.currentPage = clamped;
+  inputEl.value = String(clamped);
+
+  let targetTop = slot.slotEl.offsetTop - 8;
+  if (firstHighlight && firstHighlight.slot.pageNum === clamped) {
+    const boxTopInStage = firstHighlight.box.offsetTop;
+    targetTop = slot.stage.offsetTop + boxTopInStage - 60;
   }
 
+  pdfViewState.isSyncingScroll = true;
+  scrollEl.scrollTop = Math.max(0, targetTop);
+  st.lastScrollTop = scrollEl.scrollTop;
   requestAnimationFrame(() => {
-    const first = hlEl.firstElementChild;
-    if (first && scrollEl) {
-      const top = first.offsetTop;
-      scrollEl.scrollTo({ top: Math.max(0, top - 60), behavior: "smooth" });
+    pdfViewState.isSyncingScroll = false;
+  });
+
+  // Render target page and immediate neighbors without waiting for IntersectionObserver tick
+  for (const p of [clamped, clamped - 1, clamped + 1]) {
+    if (p >= 1 && p <= st.slots.length) {
+      renderSlotPage(sideKey, p, token);
     }
+  }
+  trimFarCanvases(sideKey, clamped);
+}
+
+function updateCurrentPageBadge(sideKey) {
+  const st = pdfViewState[sideKey];
+  const { scrollEl, inputEl } = getSideDom(sideKey);
+  if (!st.slots.length || document.activeElement === inputEl) return;
+
+  const midY = scrollEl.scrollTop + scrollEl.clientHeight * 0.35;
+  let current = 1;
+  for (const slot of st.slots) {
+    if (slot.slotEl.offsetTop <= midY) {
+      current = slot.pageNum;
+    } else {
+      break;
+    }
+  }
+  st.currentPage = current;
+  inputEl.value = String(current);
+  trimFarCanvases(sideKey, current);
+}
+
+function wireSideScrollSync(sideKey) {
+  const otherKey = sideKey === "orig" ? "upd" : "orig";
+  const { scrollEl } = getSideDom(sideKey);
+  const { scrollEl: otherScroll } = getSideDom(otherKey);
+  const st = pdfViewState[sideKey];
+  const otherSt = pdfViewState[otherKey];
+
+  scrollEl.addEventListener("scroll", () => {
+    const cur = scrollEl.scrollTop;
+    const delta = cur - st.lastScrollTop;
+    st.lastScrollTop = cur;
+    updateCurrentPageBadge(sideKey);
+
+    if (pdfViewState.isSyncingScroll || !pdfSyncPagesChk.checked || !otherSt.isPdf) return;
+    pdfViewState.isSyncingScroll = true;
+    otherScroll.scrollTop = Math.max(0, otherScroll.scrollTop + delta);
+    otherSt.lastScrollTop = otherScroll.scrollTop;
+    updateCurrentPageBadge(otherKey);
+    requestAnimationFrame(() => {
+      pdfViewState.isSyncingScroll = false;
+    });
   });
 }
 
-async function renderSinglePdfPane(side, pageNum, token) {
-  const isOrig = side === "orig";
-  const stageEl = isOrig ? pdfOrigStage : pdfUpdStage;
-  const canvasEl = isOrig ? pdfOrigCanvas : pdfUpdCanvas;
-  const hlEl = isOrig ? pdfOrigHl : pdfUpdHl;
-  const msgEl = isOrig ? pdfOrigMsg : pdfUpdMsg;
-  const scrollEl = isOrig ? pdfOrigScroll : pdfUpdScroll;
-  const inputEl = isOrig ? pdfOrigPageInput : pdfUpdPageInput;
-  const totalEl = isOrig ? pdfOrigTotal : pdfUpdTotal;
-  const prevBtn = isOrig ? pdfOrigPrevBtn : pdfUpdPrevBtn;
-  const nextBtn = isOrig ? pdfOrigNextBtn : pdfUpdNextBtn;
-  const hasPdf = isOrig ? pdfViewState.masterIsPdf : pdfViewState.draftIsPdf;
-
-  hlEl.innerHTML = "";
-  if (!hasPdf) {
-    stageEl.style.display = "none";
-    msgEl.style.display = "block";
-    msgEl.textContent = "This document is a Word (.docx) file. Inspect its text diff above, or compare against the PDF on the other pane.";
-    totalEl.textContent = "—";
-    inputEl.value = 1;
-    inputEl.disabled = true;
-    prevBtn.disabled = true;
-    nextBtn.disabled = true;
-    return;
-  }
-
-  stageEl.style.display = "inline-block";
-  msgEl.style.display = "none";
-  inputEl.disabled = false;
-
-  const doc = await ensurePdfDoc(side);
-  if (!doc || token !== pdfViewState.renderToken) return;
-
-  const clamped = Math.max(1, Math.min(doc.numPages, pageNum));
-  if (isOrig) pdfViewState.origPage = clamped;
-  else pdfViewState.updPage = clamped;
-
-  totalEl.textContent = String(doc.numPages);
-  inputEl.max = String(doc.numPages);
-  inputEl.value = String(clamped);
-  prevBtn.disabled = clamped <= 1;
-  nextBtn.disabled = clamped >= doc.numPages;
-
-  const taskKey = isOrig ? "origRenderTask" : "updRenderTask";
-  if (pdfViewState[taskKey]) {
-    try {
-      pdfViewState[taskKey].cancel();
-    } catch {}
-    pdfViewState[taskKey] = null;
-  }
-
-  const page = await doc.getPage(clamped);
-  if (token !== pdfViewState.renderToken) return;
-
-  const scale = Math.min(2.0, Math.max(1.4, window.devicePixelRatio || 1.5));
-  const viewport = page.getViewport({ scale });
-  canvasEl.width = Math.floor(viewport.width);
-  canvasEl.height = Math.floor(viewport.height);
-  const ctx = canvasEl.getContext("2d");
-  ctx.fillStyle = "#ffffff";
-  ctx.fillRect(0, 0, canvasEl.width, canvasEl.height);
-
-  const renderTask = page.render({ canvasContext: ctx, viewport });
-  pdfViewState[taskKey] = renderTask;
-  try {
-    await renderTask.promise;
-  } catch (err) {
-    if (err?.name === "RenderingCancelledException") return;
-    throw err;
-  } finally {
-    if (pdfViewState[taskKey] === renderTask) pdfViewState[taskKey] = null;
-  }
-  if (token !== pdfViewState.renderToken) return;
-
-  const row = pdfViewState.activeRow;
-  if (row) {
-    const rects = isOrig ? row.master_rects : row.draft_rects;
-    renderHighlightBoxes(hlEl, scrollEl, rects, clamped, row.category);
-  }
-}
-
-async function renderOverlayView(token) {
-  if (!pdfViewState.masterIsPdf || !pdfViewState.draftIsPdf) return;
-  const [mDoc, dDoc] = await Promise.all([ensurePdfDoc("orig"), ensurePdfDoc("upd")]);
-  if (!mDoc || !dDoc || token !== pdfViewState.renderToken) return;
-
-  const p1Num = Math.max(1, Math.min(mDoc.numPages, pdfViewState.origPage));
-  const p2Num = Math.max(1, Math.min(dDoc.numPages, pdfViewState.updPage));
-  pdfViewState.origPage = p1Num;
-  pdfViewState.updPage = p2Num;
-  pdfOverlayPagesLabel.textContent = `Original p.${p1Num} / ${mDoc.numPages} vs Updated p.${p2Num} / ${dDoc.numPages}`;
-  pdfOvPrevBtn.disabled = p1Num <= 1 && p2Num <= 1;
-  pdfOvNextBtn.disabled = p1Num >= mDoc.numPages && p2Num >= dDoc.numPages;
-
-  const [p1, p2] = await Promise.all([mDoc.getPage(p1Num), dDoc.getPage(p2Num)]);
-  if (token !== pdfViewState.renderToken) return;
-
-  const scale = 1.5;
-  const vp1 = p1.getViewport({ scale });
-  const vp2 = p2.getViewport({ scale });
-  const w = Math.max(Math.floor(vp1.width), Math.floor(vp2.width));
-  const h = Math.max(Math.floor(vp1.height), Math.floor(vp2.height));
-
-  const c1 = document.createElement("canvas");
-  const c2 = document.createElement("canvas");
-  c1.width = w;
-  c1.height = h;
-  c2.width = w;
-  c2.height = h;
-
-  const ctx1 = c1.getContext("2d", { willReadFrequently: true });
-  const ctx2 = c2.getContext("2d", { willReadFrequently: true });
-  ctx1.fillStyle = "#ffffff";
-  ctx1.fillRect(0, 0, w, h);
-  ctx2.fillStyle = "#ffffff";
-  ctx2.fillRect(0, 0, w, h);
-
-  await Promise.all([
-    p1.render({ canvasContext: ctx1, viewport: vp1 }).promise,
-    p2.render({ canvasContext: ctx2, viewport: vp2 }).promise,
-  ]);
-  if (token !== pdfViewState.renderToken) return;
-
-  const d1 = ctx1.getImageData(0, 0, w, h).data;
-  const d2 = ctx2.getImageData(0, 0, w, h).data;
-
-  pdfOverlayCanvas.width = w;
-  pdfOverlayCanvas.height = h;
-  const outCtx = pdfOverlayCanvas.getContext("2d");
-  const outImg = outCtx.createImageData(w, h);
-  const out = outImg.data;
-
-  for (let i = 0; i < d1.length; i += 4) {
-    const ink1 = 255 - (d1[i] * 0.299 + d1[i + 1] * 0.587 + d1[i + 2] * 0.114);
-    const ink2 = 255 - (d2[i] * 0.299 + d2[i + 1] * 0.587 + d2[i + 2] * 0.114);
-    const diff = ink1 - ink2;
-
-    if (ink1 < 20 && ink2 < 20) {
-      out[i] = 255;
-      out[i + 1] = 255;
-      out[i + 2] = 255;
-      out[i + 3] = 255;
-    } else if (Math.abs(diff) <= 28) {
-      const gray = Math.round(255 - ((ink1 + ink2) * 0.5) * 0.28);
-      out[i] = gray;
-      out[i + 1] = gray;
-      out[i + 2] = gray;
-      out[i + 3] = 255;
-    } else if (diff > 28) {
-      const t = Math.min(1, diff / 180);
-      out[i] = Math.round(255 - t * 55);
-      out[i + 1] = Math.round(255 - t * 220);
-      out[i + 2] = Math.round(255 - t * 220);
-      out[i + 3] = 255;
-    } else {
-      const t = Math.min(1, -diff / 180);
-      out[i] = Math.round(255 - t * 235);
-      out[i + 1] = Math.round(255 - t * 160);
-      out[i + 2] = Math.round(255 - t * 40);
-      out[i + 3] = 255;
-    }
-  }
-
-  outCtx.putImageData(outImg, 0, 0);
-}
-
-async function refreshPdfModal() {
-  const token = ++pdfViewState.renderToken;
-  pdfModalStatus.style.display = "none";
-  try {
-    if (pdfViewState.mode === "overlay") {
-      await renderOverlayView(token);
-    } else {
-      await Promise.all([
-        renderSinglePdfPane("orig", pdfViewState.origPage, token),
-        renderSinglePdfPane("upd", pdfViewState.updPage, token),
-      ]);
-    }
-  } catch (err) {
-    if (token === pdfViewState.renderToken) {
-      pdfModalStatus.textContent = `Could not render PDF page: ${err.message}`;
-      pdfModalStatus.style.display = "block";
-    }
-  }
-}
+wireSideScrollSync("orig");
+wireSideScrollSync("upd");
 
 async function openPdfModal(row = null) {
+  const token = ++pdfViewState.sessionToken;
   pdfViewState.activeRow = row;
+  pdfModalStatus.style.display = "none";
+
   if (row) {
-    const p1 = parseFirstPage(row.master_page) || parseFirstPage(row.draft_page) || 1;
-    const p2 = parseFirstPage(row.draft_page) || parseFirstPage(row.master_page) || 1;
-    pdfViewState.origPage = p1;
-    pdfViewState.updPage = p2;
     pdfModalTitle.textContent = `Visual PDF Comparison — Clause #${row.row_id}`;
-    pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page} (rendered from embedded fonts)`;
+    pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page} (scroll through all pages)`;
     pdfClauseOrigHtml.innerHTML = row.master_html;
     pdfClauseUpdHtml.innerHTML = row.draft_html;
     pdfClauseStrip.style.display = "grid";
   } else {
     pdfModalTitle.textContent = "Visual PDF Comparison";
-    pdfModalSub.textContent = "Rendered directly from embedded PDF fonts";
+    pdfModalSub.textContent = "Rendered directly from embedded PDF fonts — scroll through all pages";
     pdfClauseStrip.style.display = "none";
   }
 
-  const canOverlay = pdfViewState.masterIsPdf && pdfViewState.draftIsPdf;
-  pdfOverlayModeBtn.disabled = !canOverlay;
-  pdfOverlayModeBtn.title = canOverlay ? "" : "Overlay Diff requires both documents to be PDFs";
-  setModalMode(pdfViewState.mode);
-
   pdfModal.style.display = "flex";
   document.body.style.overflow = "hidden";
-  await refreshPdfModal();
+
+  try {
+    const [origOk, updOk] = await Promise.all([
+      ensureSideBuilt("orig", token),
+      ensureSideBuilt("upd", token),
+    ]);
+    if (token !== pdfViewState.sessionToken) return;
+
+    const p1 = row ? parseFirstPage(row.master_page) || parseFirstPage(row.draft_page) || 1 : 1;
+    const p2 = row ? parseFirstPage(row.draft_page) || parseFirstPage(row.master_page) || 1 : 1;
+
+    requestAnimationFrame(() => {
+      if (token !== pdfViewState.sessionToken) return;
+      if (origOk) {
+        const hl1 = row ? applyHighlightsOnSide("orig", row.master_rects, row.category) : null;
+        scrollSideToPage("orig", p1, hl1, token);
+      }
+      if (updOk) {
+        const hl2 = row ? applyHighlightsOnSide("upd", row.draft_rects, row.category) : null;
+        scrollSideToPage("upd", p2, hl2, token);
+      }
+    });
+  } catch (err) {
+    if (token === pdfViewState.sessionToken) {
+      pdfModalStatus.textContent = `Could not load PDF viewer: ${err.message}`;
+      pdfModalStatus.style.display = "block";
+    }
+  }
 }
 
 function closePdfModal() {
-  pdfViewState.renderToken++;
-  if (pdfViewState.origRenderTask) {
-    try { pdfViewState.origRenderTask.cancel(); } catch {}
-    pdfViewState.origRenderTask = null;
-  }
-  if (pdfViewState.updRenderTask) {
-    try { pdfViewState.updRenderTask.cancel(); } catch {}
-    pdfViewState.updRenderTask = null;
+  pdfViewState.sessionToken++;
+  for (const key of ["orig", "upd"]) {
+    for (const slot of pdfViewState[key].slots) {
+      if (slot.renderTask) {
+        try { slot.renderTask.cancel(); } catch {}
+        slot.renderTask = null;
+      }
+    }
   }
   pdfModal.style.display = "none";
   document.body.style.overflow = "";
@@ -805,49 +876,22 @@ diffList.addEventListener("click", (e) => {
   if (row) openPdfModal(row);
 });
 
-pdfModeTabs.addEventListener("click", (e) => {
-  const btn = e.target.closest("button[data-mode]");
-  if (!btn || btn.disabled) return;
-  setModalMode(btn.dataset.mode);
-  refreshPdfModal();
-});
-
-function stepModalPage(side, delta) {
-  const sync = pdfSyncPagesChk.checked;
-  if (side === "orig" || sync) pdfViewState.origPage = Math.max(1, pdfViewState.origPage + delta);
-  if (side === "upd" || sync) pdfViewState.updPage = Math.max(1, pdfViewState.updPage + delta);
-  refreshPdfModal();
-}
-
-pdfOrigPrevBtn.addEventListener("click", () => stepModalPage("orig", -1));
-pdfOrigNextBtn.addEventListener("click", () => stepModalPage("orig", 1));
-pdfUpdPrevBtn.addEventListener("click", () => stepModalPage("upd", -1));
-pdfUpdNextBtn.addEventListener("click", () => stepModalPage("upd", 1));
-pdfOvPrevBtn.addEventListener("click", () => {
-  pdfViewState.origPage = Math.max(1, pdfViewState.origPage - 1);
-  pdfViewState.updPage = Math.max(1, pdfViewState.updPage - 1);
-  refreshPdfModal();
-});
-pdfOvNextBtn.addEventListener("click", () => {
-  pdfViewState.origPage += 1;
-  pdfViewState.updPage += 1;
-  refreshPdfModal();
-});
-
 pdfOrigPageInput.addEventListener("change", () => {
   const val = parseInt(pdfOrigPageInput.value, 10);
   if (!Number.isFinite(val)) return;
-  const delta = val - pdfViewState.origPage;
-  pdfViewState.origPage = Math.max(1, val);
-  if (pdfSyncPagesChk.checked) pdfViewState.updPage = Math.max(1, pdfViewState.updPage + delta);
-  refreshPdfModal();
+  const delta = val - pdfViewState.orig.currentPage;
+  scrollSideToPage("orig", val, null, pdfViewState.sessionToken);
+  if (pdfSyncPagesChk.checked && pdfViewState.upd.isPdf) {
+    scrollSideToPage("upd", pdfViewState.upd.currentPage + delta, null, pdfViewState.sessionToken);
+  }
 });
 
 pdfUpdPageInput.addEventListener("change", () => {
   const val = parseInt(pdfUpdPageInput.value, 10);
   if (!Number.isFinite(val)) return;
-  const delta = val - pdfViewState.updPage;
-  pdfViewState.updPage = Math.max(1, val);
-  if (pdfSyncPagesChk.checked) pdfViewState.origPage = Math.max(1, pdfViewState.origPage + delta);
-  refreshPdfModal();
+  const delta = val - pdfViewState.upd.currentPage;
+  scrollSideToPage("upd", val, null, pdfViewState.sessionToken);
+  if (pdfSyncPagesChk.checked && pdfViewState.orig.isPdf) {
+    scrollSideToPage("orig", pdfViewState.orig.currentPage + delta, null, pdfViewState.sessionToken);
+  }
 });

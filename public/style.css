@@ -822,6 +822,7 @@ ins.diff-ins {
 }
 
 .pdf-canvas-scroll {
+  position: relative;
   flex: 1;
   overflow: auto;
   padding: 10px;
@@ -830,16 +831,39 @@ ins.diff-ins {
   align-items: center;
 }
 
+.pdf-pages-list {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+}
+
+.pdf-page-slot {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.pdf-page-cap {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-bottom: 3px;
+}
+
 .pdf-page-stage {
   position: relative;
-  display: inline-block;
+  width: 100%;
+  max-width: 720px;
   background: #ffffff;
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
 }
 
 .pdf-page-stage canvas {
   display: block;
-  max-width: 100%;
+  width: 100%;
   height: auto;
 }
 
@@ -876,48 +900,6 @@ ins.diff-ins {
   border-radius: 3px;
   margin-top: 20px;
   max-width: 340px;
-}
-
-.pdf-overlay-wrap {
-  flex: 1;
-  min-height: 0;
-  display: flex;
-  flex-direction: column;
-  background: #e5e5e5;
-}
-
-.pdf-overlay-legend {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 14px;
-  padding: 7px 12px;
-  background: #ffffff;
-  border-bottom: 1px solid var(--border);
-  font-size: 12.5px;
-}
-
-.ov-leg {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-}
-
-.ov-swatch {
-  display: inline-block;
-  width: 12px;
-  height: 12px;
-  border-radius: 2px;
-}
-
-.ov-orig { background: #c62828; }
-.ov-upd { background: #1565c0; }
-.ov-same { background: #b5b5b5; }
-
-.pdf-overlay-pages {
-  margin-left: auto;
-  font-weight: 600;
-  color: var(--accent);
 }
 
 @media (max-width: 860px) {

@@ -13,7 +13,15 @@ const JSZipModule = await import(
 );
 const JSZip = JSZipModule.default || globalThis.JSZip;
 
-const { compareDocuments, extractDocxBlocks, analyzeFontHealth, convertTerafontChandanToUnicode, convertTerafontToUnicode } = await import("./public/engine.js");
+const {
+  compareDocuments,
+  extractDocxBlocks,
+  analyzeFontHealth,
+  convertTerafontChandanToUnicode,
+  convertTerafontToUnicode,
+  convertLegacyGujaratiToUnicode,
+  detectLegacyFontProfile,
+} = await import("./public/engine.js");
 const libs = { pdfjsLib, JSZip };
 
 async function makeDocxBuffer(pagesParas, includeRenderedBreaks = false) {
@@ -112,5 +120,112 @@ assert.equal(convertTerafontChandanToUnicode("jIFH  wIFG[  5l`RD[  5'yYS  £FZF 
 assert.equal(convertTerafontChandanToUnicode("Z@  Zq#  £FZ"), "૨%  ૨/૩  દ્વાર");
 assert.equal(convertTerafontChandanToUnicode('lS SM S[ S{ S] S} S\' S" S='), "કિ કો કે કૈ કુ કૂ કૃ ર્ક ક્ર");
 assert.equal(convertTerafontToUnicode("\u00C0 \u00C9", "varun"), "ત્ય ક્ત");
+
+// 5. Test legacy font profile detection & SHREE_GUJ_OTF Unicode exception
+assert.equal(detectLegacyFontProfile("BAAAAA+KAP042"), "kap");
+assert.equal(detectLegacyFontProfile("GujratiLys-030"), "gujratilys");
+assert.equal(detectLegacyFontProfile("Guj__CC_Normal_SULEKH"), "sulekh_cc");
+assert.equal(detectLegacyFontProfile("GKK-NORM"), "sulekh_kk");
+assert.equal(detectLegacyFontProfile("AkrutiGujShyamaNormal"), "akruti");
+assert.equal(detectLegacyFontProfile("TERAFONT-VARUN"), "terafont_varun");
+assert.equal(detectLegacyFontProfile("SHREE_GUJ_OTF_0768"), null);
+
+const shreeOtfReport = analyzeFontHealth(
+  "shree_otf_deed.pdf",
+  "pdf",
+  4,
+  "વેચાણ દસ્તાવેજ મોજે ગામ વટાર તાલુકા વાપી જિલ્લો વલસાડ ક્ષેત્રફળ ૧૬૭.૩૨ ચો.મી. કુલ અવેજ રૂ. ૫૦,૦૦,૦૦૦/-",
+  new Set(["SHREE_GUJ_OTF_0768"])
+);
+assert.equal(shreeOtfReport.status, "unicode_ok");
+
+// 6. Test verified conversions across KAP, GujratiLys 030, Sulekh GCC/GKK, and AkrutiGujShyama
+assert.equal(
+  convertLegacyGujaratiToUnicode("J[RF6 N:TFJ[H DMH[ UFD J8FZ 1F[+O/ RMPDLP VJ[H", "kap"),
+  "વેચાણ દસ્તાવેજ મોજે ગામ વટાર ક્ષેત્રફળ ચો.મી. અવેજ"
+);
+assert.equal(convertLegacyGujaratiToUnicode("!#$&*() 5)4))4)))\u00ED\u00E7", "kap"), "૧૩૪૭૮૯૦ ૫૦,૦૦,૦૦૦/-");
+
+assert.equal(
+  convertLegacyGujaratiToUnicode("J[RF^ N:TFJ[H DMH[ UFD J8FZ 1F[+O/ !&*P#Z RMPDLP", "gujratilys"),
+  "વેચાણ દસ્તાવેજ મોજે ગામ વટાર ક્ષેત્રફળ ૧૬૭.૩૨ ચો.મી."
+);
+assert.equal(convertLegacyGujaratiToUnicode("!#*(&<_", "gujratilys"), "૧૩૭૮૬૯૦");
+
+assert.equal(
+  convertLegacyGujaratiToUnicode(
+    "\u00d5\u00eb\u00bf\u00e2\u00c7 \u00cas\u00c8\u00e2\u00d5\u00eb\u00c1 \u00d1\u00ed\u00c1\u00eb \u00bd\u00e2\u00d1 \u00d5\u00c3\u00e2\u00d3 \u00dc\u00eb\u00dd\u00ce\u00db 167.32 \u00bf\u00ed.\u00d1\u00e4. \u00e1\u00d5\u00eb\u00c1 #. 50,00,000/-",
+    "sulekh_cc"
+  ),
+  "વેચાણ દસ્તાવેજ મોજે ગામ વટાર ક્ષેત્રફળ ૧૬૭.૩૨ ચો.મી. અવેજ રૂ. ૫૦,૦૦,૦૦૦/-"
+);
+assert.equal(
+  convertLegacyGujaratiToUnicode("F \u00fc\u00bb 1234567890", "sulekh_cc"),
+  "ડ્ઢ ર્કિ ૧૨૩૪૫૬૭૮૯૦"
+);
+assert.equal(
+  convertLegacyGujaratiToUnicode("F \u00fc\u00bb $\u00bb", "sulekh_kk"),
+  "ઢ્ઢ ર્કિ ંક"
+);
+
+assert.equal(
+  convertLegacyGujaratiToUnicode(
+    "\xb2\xc9\xe0S\xc9\xc9i\xc9 q\xbb\x6c\xc9\xc9\xb2\xc9\xe0V \xa9\xc9\xc9\xe0V\xe0 N\xc9\xc9\xa9\xc9 \xb2\xc9\xf7\xc9\xad K\xe0p\xa3\xb3 167.32 S\xc9\xc9\xe0.\xa9\xc9\xd2. +\xb2\xc9\xe0V \xaf. 50,00,000/-",
+    "akruti"
+  ),
+  "વેચાણ દસ્તાવેજ મોજે ગામ વટાર ક્ષેત્રફળ ૧૬૭.૩૨ ચો.મી. અવેજ રૂ. ૫૦,૦૦,૦૦૦/-"
+);
+assert.equal(convertLegacyGujaratiToUnicode("\xccG \xcdG G\xd4 G\xd5 1234567890", "akruti"), "ર્કિ ર્કિં ર્કી ર્કીં ૧૨૩૪૫૬૭૮૯૦");
+
+// 7. Test DOCX extraction with legacy font runs (KAP025 & GCC-NORM)
+async function makeLegacyDocxBuffer(fontName, text) {
+  const zip = new JSZip();
+  const xml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+  <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+    <w:body><w:p><w:r><w:rPr><w:rFonts w:ascii="${fontName}" w:hAnsi="${fontName}"/></w:rPr><w:t>${text}</w:t></w:r></w:p></w:body>
+  </w:document>`;
+  zip.file("word/document.xml", xml);
+  const u8 = await zip.generateAsync({ type: "uint8array" });
+  return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+}
+const kapDocx = await makeLegacyDocxBuffer("KAP025", "J[RF6 N:TFJ[H");
+const kapDocRes = await extractDocxBlocks(kapDocx, "kap_test.docx", JSZip, "auto");
+assert.equal(kapDocRes.blocks[0].text, "વેચાણ દસ્તાવેજ");
+
+// 8. End-to-end synthetic PDF test with legacy KAP001 /BaseFont (exercises extractPdfBlocks + refineAllDiffRectsWithPdfGlyphs)
+function makeSinglePagePdf(baseFont, pdfTextStr) {
+  const esc = (s) => s.replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const streamBody = `BT /F1 12 Tf 72 720 Td (${esc(pdfTextStr)}) Tj ET\n`;
+  const objs = [
+    "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
+    "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
+    "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >> endobj\n",
+    `4 0 obj << /Type /Font /Subtype /Type1 /BaseFont /${baseFont} >> endobj\n`,
+    `5 0 obj << /Length ${Buffer.byteLength(streamBody, "latin1")} >> stream\n${streamBody}endstream endobj\n`,
+  ];
+  let pdf = "%PDF-1.4\n";
+  const offsets = [0];
+  for (const o of objs) {
+    offsets.push(Buffer.byteLength(pdf, "latin1"));
+    pdf += o;
+  }
+  const xrefOff = Buffer.byteLength(pdf, "latin1");
+  pdf += `xref\n0 ${objs.length + 1}\n0000000000 65535 f \n`;
+  for (let i = 1; i < offsets.length; i++) {
+    pdf += String(offsets[i]).padStart(10, "0") + " 00000 n \n";
+  }
+  pdf += `trailer << /Size ${objs.length + 1} /Root 1 0 R >>\nstartxref\n${xrefOff}\n%%EOF\n`;
+  const u8 = new Uint8Array(Buffer.from(pdf, "latin1"));
+  return u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength);
+}
+
+const pdfOrig = makeSinglePagePdf("BAAAAA+KAP001", "J[RF6 N:TFJ[H DMH[ UFD J8FZ 1F[+O/ !#$&*() 5)4))4)))");
+const pdfUpd = makeSinglePagePdf("BAAAAA+KAP001", "J[RF6 N:TFJ[H DMH[ UFD J8FZ 1F[+O/ !#$&*() 5$4))4)))");
+const pdfReport = await compareDocuments(pdfOrig, "kap_orig.pdf", pdfUpd, "kap_upd.pdf", libs);
+assert.equal(pdfReport.master_info.status, "unicode_ok");
+assert.match(pdfReport.master_info.message, /KAP Gujarati/);
+assert.equal(pdfReport.rows[0].master_text, "વેચાણ દસ્તાવેજ મોજે ગામ વટાર ક્ષેત્રફળ ૧૩૪૭૮૯૦ ૫૦,૦૦,૦૦૦");
+assert.equal(pdfReport.rows[0].draft_text, "વેચાણ દસ્તાવેજ મોજે ગામ વટાર ક્ષેત્રફળ ૧૩૪૭૮૯૦ ૫૪,૦૦,૦૦૦");
+assert.equal(pdfReport.summary.total_changes, 1);
 
 console.log("ALL PURE-BROWSER ENGINE TESTS PASSED!");

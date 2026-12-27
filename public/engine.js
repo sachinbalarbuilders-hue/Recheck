@@ -11,7 +11,8 @@ const GUJ_DIGIT_MAP = {
 const LEGACY_FONT_MARKERS = [
   "lmg", "terafont", "chandan", "varun", "gopika", "shree", "harikrishna", "kruti",
   "avantika", "bharati", "bharti", "chanakya", "saral", "sulekh",
-  "nilkanth", "radha", "akshar",
+  "nilkanth", "radha", "akshar", "gujratilys", "mfguj", "soguj",
+  "kap", "akruti", "gcc-norm", "gkk-norm",
 ];
 
 // Verified character map extracted directly from TERAFONT-CHANDAN.ttf
@@ -211,32 +212,710 @@ const TERAFONT_CHANDAN_MAP = {
   "\u203A": "ૐ",
 };
 
-/**
- * Convert legacy Terafont (Chandan / Varun) ASCII/Windows-1252 text to Unicode Gujarati.
- */
-export function convertTerafontToUnicode(text, variant = "chandan") {
-  if (!text) return "";
-  let out = "";
-  for (const ch of text) {
-    if (variant === "varun") {
-      if (ch === "\u00C0") {
-        out += "ત્ય";
-        continue;
-      }
-      if (ch === "\u00C9") {
-        out += "ક્ત";
-        continue;
-      }
-    }
-    out += Object.prototype.hasOwnProperty.call(TERAFONT_CHANDAN_MAP, ch)
-      ? TERAFONT_CHANDAN_MAP[ch]
-      : ch;
-  }
+const TERAFONT_VARUN_MAP = {
+  ...TERAFONT_CHANDAN_MAP,
+  "\u00C0": "ત્ય",
+  "\u00C9": "ક્ત",
+};
 
+// GujratiLys 030 (MFGUJ030 / soGUJ030) — shares Terafont base ASCII layout with extended CP1252/high-byte slots
+const GUJRATILYS_030_MAP = {
+  ...TERAFONT_CHANDAN_MAP,
+  "<": "૯",
+  "\u00A1": "ૌ",
+  "\u00A2": "ઙ",
+  "\u00A3": "દ્ધ",
+  "\u00A4": "દ",
+  "\u00A5": "+",
+  "\u00A7": "ક્લ",
+  "\u00A8": '"',
+  "\u00A9": "ક્ષ્",
+  "\u00AA": "ડુ",
+  "\u00AB": "શ્ર",
+  "\u00AC": "\uE100",
+  "\u00AE": "ઝ",
+  "\u00B1": "ક્ષ્ય",
+  "\u00B4": "જા",
+  "\u00B5": "ઊ",
+  "\u00B6": "!",
+  "\u00B7": "\u5350",
+  "\u00B8": "શ્વ",
+  "\u00BA": "ર",
+  "\u00BB": "ત્ર્ય",
+  "\u00BF": "ત્ય",
+  "\u00C0": "ફ",
+  "\u00C1": "ઈં",
+  "\u00C2": "દ્ધ",
+  "\u00C3": "ક",
+  "\u00C6": "ઈ",
+  "\u00C8": "ઊ",
+  "\u00CA": "દ્ય",
+  "\u00CB": "ઈં",
+  "\u00CC": "હ્લ",
+  "\u00CD": "ઊં",
+  "\u00CE": "ઉં",
+  "\u00CF": "હ",
+  "\u00D2": "હ",
+  "\u00D3": "હ્ન",
+  "\u00D4": "હ્મ",
+  "\u00D5": "હ્ય",
+  "\u00D8": "\u0ABE\u0AC3",
+  "\u00D9": "ટ્ઠ",
+  "\u00DA": "[",
+  "\u00DB": "]",
+  "\u00DF": "દ્ર",
+  "\u00E6": "ત્ન",
+  "\u00F2": "'",
+  "\u00F3": "`",
+  "\u00F4": "-",
+  "\u00F5": "ૐ",
+  "\u00F7": "\u0ABE\u0AC2",
+  "\u00F8": "ત્ત",
+  "\u00F9": "શ્ચ",
+  "\u0192": "\uE101",
+  "\u201A": "દ્ધ",
+  "\u201E": "દ્ર",
+  "\u2026": "ક્ત",
+  "\u2020": "ઞ્",
+  "\u2021": "સ્ત્ર",
+  "\u02C6": "ક્રં",
+  "\u2030": "દ્ધ",
+  "\u2039": "ઝ",
+  "\u0152": "ટ્ટ",
+  "\u2018": "જા",
+  "\u2019": "\u0ABE\u0AC1",
+  "\u201C": "જી",
+  "\u201D": "ક્ષ્ય",
+  "\u2022": "ઁ",
+  "\u02DC": "જ્ઞં",
+  "\u2122": "ણુ",
+  "\u203A": "પ્ર",
+  "\u0153": "દૃ",
+  "\u0178": "ક્ષ",
+};
+
+// KAP family (KAP001 .. KAP160) — unified keymap verified across all 160 font files
+const KAP_GUJ_MAP = {
+  "!": "૧",
+  '"': "\uE102",
+  "#": "૩",
+  "$": "૪",
+  "%": "પ્",
+  "&": "૭",
+  "'": "ૃ",
+  "(": "૯",
+  ")": "૦",
+  "*": "૮",
+  "+": "ત્ર",
+  ",": "લ",
+  "-": "ઢ",
+  ".": "ઈ",
+  "/": "ળ",
+  "0": "ડ",
+  "1": "ક્ષ્",
+  "2": "દૃ",
+  "3": "ઘ",
+  "4": ",",
+  "5": "પ",
+  "6": "ણ",
+  "7": "જ્ઞ",
+  "8": "ટ",
+  "9": "ઠ",
+  ":": "સ્",
+  ";": "સ",
+  "<": "-",
+  "=": "્ર",
+  ">": "ઈં",
+  "?": "બ્",
+  "@": "ક્ર",
+  "A": "બ",
+  "B": "ખ",
+  "C": "હ",
+  "D": "મ",
+  "E": "ભ",
+  "F": "ા",
+  "G": "ન",
+  "H": "જ",
+  "I": "ય",
+  "J": "વ",
+  "K": "છ",
+  "L": "ી",
+  "M": "ો",
+  "N": "દ",
+  "O": "ફ",
+  "P": ".",
+  "Q": "ષ્",
+  "R": "ચ",
+  "S": "ક",
+  "T": "ત",
+  "U": "ગ",
+  "V": "અ",
+  "W": "ધ",
+  "X": "શ",
+  "Y": "થ",
+  "Z": "ર",
+  "[": "ે",
+  "\\": "ં",
+  "]": "ુ",
+  "^": "દ",
+  "_": "જી",
+  "`": "શ્",
+  "a": "બ્",
+  "b": "ખ્",
+  "c": "લ્",
+  "d": "મ્",
+  "e": "ભ્",
+  "f": ")",
+  "g": "ન્",
+  "h": "ઝ",
+  "i": "ર",
+  "j": "વ્",
+  "k": "ઋ",
+  "l": "\uE100",
+  "m": "?",
+  "n": "ઘ",
+  "o": ":",
+  "p": "ઉ",
+  "q": "ષ્",
+  "r": "ચ્",
+  "s": "(",
+  "t": "ત્",
+  "u": "ગ્",
+  "v": "ફ",
+  "w": "ધ્",
+  "x": "શ્",
+  "y": "થ્",
+  "z": "શ્ર",
+  "{": "ૈ",
+  "|": "્ર",
+  "}": "ૂ",
+  "~": "રૂ",
+  "\u00A1": "ેં",
+  "\u00A2": "ે\uE102",
+  "\u00A3": "ે\uE103",
+  "\u00A4": "ૈં",
+  "\u00A5": "ૈ\uE102",
+  "\u00A6": "ૈ\uE103",
+  "\u00A7": "ૃ",
+  "\u00A8": "િ",
+  "\u00A9": "િં",
+  "\u00AA": "ૅ",
+  "\u00AB": "ૅં",
+  "\u00AC": "ે",
+  "\u00AD": "ેં",
+  "\u00AE": "ુ",
+  "\u00AF": "્ર",
+  "\u00B0": "્ર",
+  "\u00B1": "્ર",
+  "\u00B2": "ુ",
+  "\u00B3": "ુ",
+  "\u00B4": "ૂ",
+  "\u00BB": "શ્ચ",
+  "\u00BC": "શ્ચ",
+  "\u00BD": "જ્જ",
+  "\u00BF": "ઢ્ઢ",
+  "\u00C0": "ગ્ર",
+  "\u00C1": "ટ્ઠ",
+  "\u00C2": "ટ્ટ",
+  "\u00C3": "ઠ્ઠ",
+  "\u00C4": "ૠ",
+  "\u00C5": "ન્ન",
+  "\u00C6": "શ્ચ",
+  "\u00C7": "શ્વ",
+  "\u00C8": "શ્ન",
+  "\u00CD": "હ્",
+  "\u00CE": "હ",
+  "\u00CF": "હ્ન",
+  "\u00D0": "હ્મ",
+  "\u00D1": "હ્ય",
+  "\u00D2": "ધ્ય",
+  "\u00D3": "સ્ત",
+  "\u00D4": "પ્ર",
+  "\u00D5": "ચ",
+  "\u00D6": "ષ્ટ",
+  "\u00D7": "ષ્ઠ",
+  "\u00D8": "સ્ત્ર",
+  "\u00D9": "સ્ત્ર્ય",
+  "\u00DA": "દ્ર",
+  "\u00DB": "દ્લ",
+  "\u00DC": "ર",
+  "\u00DD": "ઝ",
+  "\u00DE": "ણુ",
+  "\u00DF": "ત્",
+  "\u00E0": "ત્ત",
+  "\u00E2": "બ્",
+  "\u00E3": "દ",
+  "\u00E4": "દૃ",
+  "\u00E5": "ઙ",
+  "\u00E7": "-",
+  "\u00E8": "×",
+  "\u00E9": "%",
+  "\u00EA": "=",
+  "\u00EB": "÷",
+  "\u00EC": "+",
+  "\u00ED": "/",
+  "\u00EE": ";",
+  "\u00EF": "‘",
+  "\u00F0": "’",
+  "\u00F1": "*",
+  "\u00F2": "!",
+  "\u00F3": "ઈ",
+  "\u00F4": "ઈં",
+  "\u00F5": "ઉં",
+  "\u00F6": "ઊં",
+  "\u00F7": "ઊ",
+  "\u00F8": "ૐ",
+  "\u00F9": "ઝ",
+  "\u00FA": "ઝ",
+  "\u00FB": ".",
+  "\u00FD": "્",
+  "\u00FE": "જ",
+  "\u201A": "ક્ક",
+  "\u201E": "જ્",
+  "\u2019": "ૃ",
+  "\u201C": "જી",
+  "\u201D": "િ",
+  "\u2022": "જા",
+  "\u2014": "\uE100",
+  "\u02DC": "\uE100",
+  "\u2122": "\uE101",
+  "\u0161": "ી",
+  "\u203A": "ી",
+  "\u0153": "ી",
+  "\u0178": "્",
+};
+
+// Sulekh CC (GCC-NORM.TTF / Guj__CC_Normal_SULEKH)
+const SULEKH_CC_MAP = {
+  "!": "!",
+  '"': "‘",
+  "#": "રૂ",
+  "%": "%",
+  "&": "ે",
+  "'": "’",
+  "(": "(",
+  ")": ")",
+  "*": "\uE100",
+  "+": "+",
+  ",": ",",
+  "-": "-",
+  ".": ".",
+  "/": "/",
+  "0": "૦",
+  "1": "૧",
+  "2": "૨",
+  "3": "૩",
+  "4": "૪",
+  "5": "૫",
+  "6": "૬",
+  "7": "૭",
+  "8": "૮",
+  "9": "૯",
+  ":": "ઞ્",
+  ";": "ડ",
+  "<": "ફ",
+  "=": "=",
+  ">": "ક્ક",
+  "?": "×",
+  "@": "શ્ચ",
+  "A": "ૐ",
+  "B": "ભ્",
+  "D": "દ",
+  "E": "ૈ",
+  "F": "ડ્ઢ",
+  "G": "ઘ્",
+  "H": "હ્વ",
+  "I": "ીં",
+  "J": "ઞ્",
+  "K": "ખ્",
+  "L": "બ્",
+  "M": "ધ્મ",
+  "N": "ણ્",
+  "O": "ૌ",
+  "P": "ફ",
+  "Q": "ટ્ઠ",
+  "R": "રૂ",
+  "S": "શ્",
+  "T": "થ્",
+  "U": "ૂ",
+  "V": "ક્",
+  "W": "શ્",
+  "X": "ત્",
+  "Y": "ધ્",
+  "[": "હ્ય",
+  "\\": "\uE101",
+  "]": "દ્ધ",
+  "^": "ત્ત્",
+  "_": "હ",
+  "`": "જ્ર",
+  "a": "ડં",
+  "b": "બ્",
+  "c": "ર",
+  "d": "દૃ",
+  "e": "ે",
+  "f": "ડ્ડ",
+  "g": "ગ્",
+  "h": "દ",
+  "i": "\uE101",
+  "j": "જ",
+  "k": "ક",
+  "l": "લ્",
+  "m": "મ્",
+  "n": "ન્",
+  "o": "ોં",
+  "p": "પ્",
+  "q": "દ્ર",
+  "r": "રુ",
+  "s": "સ્",
+  "t": "ત્",
+  "u": "ુ",
+  "v": "વ્",
+  "w": "ષ્",
+  "x": "ક્ષ્",
+  "y": "થ્",
+  "z": "ે",
+  "{": "હ્ન",
+  "|": "\uE105",
+  "}": "દ્ધ",
+  "~": "જ્ઞ",
+  "\u00A1": "હ",
+  "\u00A2": "હ્મ",
+  "\u00A3": "હ્ણ",
+  "\u00A4": "હ્લ",
+  "\u00A5": "ય્",
+  "\u00A6": "દ",
+  "\u00A7": "દ",
+  "\u00A8": "દ્ર",
+  "\u00A9": "દ્દ",
+  "\u00AB": "÷",
+  "\u00AC": "?",
+  "\u00AE": "ક્",
+  "\u00B0": "ઋ",
+  "\u00B1": "ૠ",
+  "\u00B2": "ડ્ઢ",
+  "\u00BB": "ક",
+  "\u00BC": "ખ",
+  "\u00BD": "ગ",
+  "\u00BE": "ઘ",
+  "\u00BF": "ચ",
+  "\u00C0": "છ",
+  "\u00C1": "જ",
+  "\u00C2": "ઝ",
+  "\u00C3": "ટ",
+  "\u00C4": "ઠ",
+  "\u00C5": "ડ",
+  "\u00C6": "ઢ",
+  "\u00C7": "ણ",
+  "\u00C8": "ત",
+  "\u00C9": "થ",
+  "\u00CA": "દ",
+  "\u00CB": "ધ",
+  "\u00CC": "ન",
+  "\u00CD": "પ",
+  "\u00CE": "ફ",
+  "\u00CF": "બ",
+  "\u00D0": "ભ",
+  "\u00D1": "મ",
+  "\u00D2": "ય",
+  "\u00D3": "ર",
+  "\u00D4": "લ",
+  "\u00D5": "વ",
+  "\u00D6": "સ",
+  "\u00D7": "શ",
+  "\u00D8": "ષ",
+  "\u00D9": "શ્ર",
+  "\u00DA": "હ",
+  "\u00DB": "ળ",
+  "\u00DC": "ક્ષ",
+  "\u00DD": "ત્ર",
+  "\u00DE": "જ્ઞ",
+  "\u00DF": "ુ",
+  "\u00E0": "ૂ",
+  "\u00E1": "અ",
+  "\u00E2": "ા",
+  "\u00E3": "\uE100",
+  "\u00E4": "ી",
+  "\u00E5": "ઇ",
+  "\u00E6": "ઈ",
+  "\u00E7": "ુ",
+  "\u00E8": "ૂ",
+  "\u00E9": "ઉ",
+  "\u00EA": "ઊ",
+  "\u00EB": "ે",
+  "\u00EC": "ૈ",
+  "\u00ED": "ો",
+  "\u00EE": "ૌ",
+  "\u00EF": "ં",
+  "\u00F0": ":",
+  "\u00F1": ";",
+  "\u00F3": "ા",
+  "\u00F4": "\uE102",
+  "\u00F5": "\uE103",
+  "\u00F6": "ૃ",
+  "\u00F7": "્ર",
+  "\u00F8": "ઉં",
+  "\u00F9": "ઊં",
+  "\u00FA": "ૅ",
+  "\u00FB": "ઁ",
+  "\u00FC": "\uE104",
+  "\u00FD": "્ર",
+  "\u00FE": "ી\uE102",
+  "\u201A": "્ન",
+  "\u0192": "જ્ર",
+  "\u2021": "દ્ધ",
+  "\u2018": "જી",
+  "\u2019": "જા",
+  "\u201C": "“",
+  "\u201D": "”",
+  "\u2014": "શ્ર",
+  "\u2122": "ઈં",
+  "\u0161": "ઈં",
+  "\u0153": "ધ્ય",
+};
+
+// Sulekh KK (GKK-NORM.TTF / Guj__KK_Normal_SULEKH)
+const SULEKH_KK_MAP = {
+  ...SULEKH_CC_MAP,
+  "$": "ં",
+  "C": "ા",
+  "F": "ઢ્ઢ",
+  "M": "ધ્મ",
+  "Q": "ઠ્ઠ",
+  "V": "ફ્",
+  "X": "ત્ર્",
+  "^": "ત્ત",
+  "a": "ડ",
+  "n": "ન્",
+  "t": "ત્ત",
+  "{": "હ્ય",
+  "}": "દ્દ",
+  "\u0153": "શ્વ",
+};
+
+// AkrutiGujShyama (AkrutiGujShyamaNormal.ttf)
+const AKRUTI_GUJ_MAP = {
+  "!": "!",
+  '"': "‘",
+  "$": "ૐ",
+  "%": "ડ",
+  "&": ":",
+  "'": "’",
+  "(": "(",
+  ")": ")",
+  "*": "ા",
+  "+": "અ",
+  ",": ",",
+  "-": "-",
+  ".": ".",
+  "/": "/",
+  "0": "૦",
+  "1": "૧",
+  "2": "૨",
+  "3": "૩",
+  "4": "૪",
+  "5": "૫",
+  "6": "૬",
+  "7": "૭",
+  "8": "૮",
+  "9": "૯",
+  ":": ":",
+  ";": ";",
+  "<": "ઇ",
+  "=": "ઇં",
+  ">": "ઈ",
+  "?": "?",
+  "@": "ઈં",
+  "A": "ઉ",
+  "B": "ઉં",
+  "C": "ઊ",
+  "D": "ઊં",
+  "E": "ઋ",
+  "F": "ૠ",
+  "G": "ક",
+  "H": "ક",
+  "I": "ક્ક",
+  "J": "ક",
+  "K": "ક્ષ",
+  "L": "ખ્",
+  "M": "ખ્ર્",
+  "N": "ગ્",
+  "O": "ગ્ર્",
+  "P": "ઘ્",
+  "Q": "ઘ્ર્",
+  "R": "ઙ",
+  "S": "ચ્",
+  "T": "ચ્ર્",
+  "U": "છ",
+  "V": "જ",
+  "W": "જ",
+  "X": "જા",
+  "Y": "જી",
+  "Z": "જ",
+  "[": "ફ",
+  "\\": "ઝ્",
+  "]": "ઝ્",
+  "^": "ઝ્ર્",
+  "_": "ઞ્",
+  "`": "‘",
+  "a": "ટ્ટ",
+  "b": "ટ્ઠ",
+  "c": "ઠ",
+  "d": "ડ્ઢ",
+  "e": "ડ",
+  "f": "ડ્ડ",
+  "g": "ઢ્ઢ",
+  "h": "ઢ",
+  "i": "ણ્",
+  "j": "ણુ",
+  "k": "ણૂ",
+  "l": "ત્",
+  "m": "ત્ર્",
+  "n": "ત્ત્",
+  "o": "થ્",
+  "p": "ત્ર",
+  "q": "દ",
+  "r": "દ્ર",
+  "s": "દ્મ",
+  "t": "દ",
+  "u": "દ્ધ",
+  "v": "ધ",
+  "w": "દ્દ",
+  "x": "દૃ",
+  "y": "ધ્",
+  "z": "ધ્ર્",
+  "{": "ન્",
+  "|": "ન્ર્",
+  "}": "૧",
+  "~": "પ્",
+  "\u00A1": "પ્ર્",
+  "\u00A2": "ફ",
+  "\u00A3": "ફ",
+  "\u00A4": "ફ",
+  "\u00A5": "બ્",
+  "\u00A6": "બ્ર્",
+  "\u00A7": "ભ્",
+  "\u00A8": "ભ્ર્",
+  "\u00A9": "મ્",
+  "\u00AA": "મ્ર્",
+  "\u00AB": "ય્",
+  "\u00AC": "ય",
+  "\u00AD": "ર",
+  "\u00AE": "રુ",
+  "\u00AF": "રૂ",
+  "\u00B0": "રૂ",
+  "\u00B1": "લ્",
+  "\u00B2": "વ્",
+  "\u00B3": "ળ",
+  "\u00B4": "વ્",
+  "\u00B5": "વ્ર્",
+  "\u00B6": "શ",
+  "\u00B7": "શ્ર્",
+  "\u00B8": "શ્ર",
+  "\u00B9": "શ્ચ",
+  "\u00BA": "ષ્",
+  "\u00BB": "સ્",
+  "\u00BC": "સ્ર",
+  "\u00BD": "હ",
+  "\u00BE": "હ",
+  "\u00BF": "હ્ય",
+  "\u00C0": "હ",
+  "\u00C1": "હ્મ",
+  "\u00C2": "હ્ય",
+  "\u00C3": "્ર",
+  "\u00C4": "્ર",
+  "\u00C5": "ં",
+  "\u00C6": "ઁ",
+  "\u00C7": "\uE102",
+  "\u00C8": "\uE103",
+  "\u00C9": "ા",
+  "\u00CA": "\uE100",
+  "\u00CB": "\uE101",
+  "\u00CC": "\uE104",
+  "\u00CD": "\uE105",
+  "\u00CE": "\uE100",
+  "\u00CF": "\uE101",
+  "\u00D0": "\uE104",
+  "\u00D1": "\uE105",
+  "\u00D2": "ી",
+  "\u00D3": "ીં",
+  "\u00D4": "ી\uE102",
+  "\u00D5": "ી\uE103",
+  "\u00D6": "ુ",
+  "\u00D7": "ુ",
+  "\u00D8": "ુ",
+  "\u00D9": "ુ",
+  "\u00DA": "ૂ",
+  "\u00DB": "ૂ",
+  "\u00DC": "ૂ",
+  "\u00DD": "ૂ",
+  "\u00DE": "ૃ",
+  "\u00DF": "ૃ",
+  "\u00E0": "ે",
+  "\u00E1": "ેં",
+  "\u00E2": "ે\uE102",
+  "\u00E3": "ે\uE103",
+  "\u00E4": "ૈ",
+  "\u00E5": "ૈં",
+  "\u00E6": "ૈ\uE102",
+  "\u00E7": "ૈ\uE103",
+  "\u00E8": "ૅ",
+  "\u00E9": "ૅં",
+  "\u00EA": "\uE102",
+  "\u00EB": "\uE103",
+  "\u00EC": "ૈ",
+  "\u00ED": "ૈ",
+  "\u00F5": "—",
+  "\u00F6": "-",
+  "\u00F7": "ટ",
+  "\u00F8": "બ્ર્",
+  "\u00F9": "ર",
+  "\u00FA": "બ્ર્",
+  "\u00FB": "°",
+  "\u00FC": "શ્ચ",
+  "\u00FD": "શ્વ",
+  "\u00FE": "°",
+};
+
+const LEGACY_FONT_PROFILES = {
+  terafont_chandan: { map: TERAFONT_CHANDAN_MAP, convertVisualDigits: true, label: "Terafont-Chandan" },
+  terafont_varun: { map: TERAFONT_VARUN_MAP, convertVisualDigits: true, label: "Terafont-Varun" },
+  gujratilys: { map: GUJRATILYS_030_MAP, convertVisualDigits: true, label: "GujratiLys 030" },
+  kap: { map: KAP_GUJ_MAP, convertVisualDigits: true, label: "KAP Gujarati" },
+  sulekh_cc: { map: SULEKH_CC_MAP, convertVisualDigits: false, label: "Sulekh CC (GCC)" },
+  sulekh_kk: { map: SULEKH_KK_MAP, convertVisualDigits: false, label: "Sulekh KK (GKK)" },
+  akruti: { map: AKRUTI_GUJ_MAP, convertVisualDigits: false, label: "AkrutiGujShyama" },
+};
+
+function normalizeLegacyProfile(variant = "chandan") {
+  const v = String(variant || "chandan").toLowerCase();
+  if (v === "varun" || v === "terafont_varun") return "terafont_varun";
+  if (v === "chandan" || v === "terafont_chandan") return "terafont_chandan";
+  if (LEGACY_FONT_PROFILES[v]) return v;
+  return "terafont_chandan";
+}
+
+/**
+ * Detect which supported legacy Gujarati font family matches a font name list.
+ */
+export function detectLegacyFontProfile(fontNames) {
+  const lower = (Array.isArray(fontNames) ? fontNames.join(" ") : String(fontNames || "")).toLowerCase();
+  if (!lower) return null;
+  if (lower.includes("varun")) return "terafont_varun";
+  if (lower.includes("terafont") || lower.includes("chandan")) return "terafont_chandan";
+  if (lower.includes("gujratilys") || lower.includes("mfguj") || lower.includes("soguj")) return "gujratilys";
+  if (/\bkap\d{0,3}\b/i.test(lower)) return "kap";
+  if (lower.includes("gkk") || lower.includes("kk_normal_sulekh")) return "sulekh_kk";
+  if (lower.includes("sulekh") || lower.includes("gcc") || lower.includes("cc_normal_sulekh")) return "sulekh_cc";
+  if (lower.includes("akruti")) return "akruti";
+  return null;
+}
+
+function finalizeLegacyGujarati(rawOut, convertVisualDigits = false) {
+  let out = rawOut;
   // Collapse half-consonant + aa-matra into full consonant (e.g. Q + F -> ષ, e + F -> ભ)
   out = out.replace(/\u0ACD\u0ABE/g, "");
 
-  // Independent vowel combinations built from અ (V)
+  // Independent vowel combinations built from અ (V / +)
   out = out
     .replace(/અા/g, "આ")
     .replace(/આે/g, "ઓ")
@@ -253,11 +932,17 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
     .replace(/ાૈ/g, "ૌ")
     .replace(/ેે/g, "ૈ");
 
-  // Move pre-base short-i after the following consonant cluster
+  // Move pre-base short-i (+ reph) sentinels after the following consonant cluster
   const clusterRe = "((?:[\\u0A95-\\u0AB9]\\u0ACD)*[\\u0A95-\\u0AB9])";
   out = out.replace(new RegExp(`\\uE100${clusterRe}`, "g"), "$1િ");
   out = out.replace(new RegExp(`\\uE101${clusterRe}`, "g"), "$1િં");
-  out = out.replace(/\uE100/g, "િ").replace(/\uE101/g, "િં");
+  out = out.replace(new RegExp(`\\uE104${clusterRe}`, "g"), "ર્$1િ");
+  out = out.replace(new RegExp(`\\uE105${clusterRe}`, "g"), "ર્$1િં");
+  out = out
+    .replace(/\uE100/g, "િ")
+    .replace(/\uE101/g, "િં")
+    .replace(/\uE104/g, "ર્િ")
+    .replace(/\uE105/g, "ર્િં");
 
   // Move ra-kar (્ર) placed after vowel matras back onto the consonant (e.g. ગે્ર -> ગ્રે)
   out = out.replace(/([\u0A95-\u0AB9])([\u0ABE-\u0ACC]+)\u0ACD\u0AB0/g, "$1\u0ACD\u0AB0$2");
@@ -265,27 +950,29 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
   // Fix anusvara typed before vowel matra (e.g. જેનંુ -> જેનું)
   out = out.replace(/([\u0A81-\u0A83])([\u0ABE-\u0ACC\u0AC5\u0AC9]+)/g, "$2$1");
 
-  // Convert visual letter lookalikes પ (5) / ર (Z) to digits ૫ / ૨ when directly inside numeric sequences
-  for (let pass = 0; pass < 6; pass++) {
+  if (convertVisualDigits) {
+    // Convert visual letter lookalikes પ (5) / ર (Z) to digits ૫ / ૨ inside numeric sequences
+    for (let pass = 0; pass < 6; pass++) {
+      out = out
+        .replace(/(?<=[\u0AE6-\u0AEF][.,]?)[પ]/g, "૫")
+        .replace(/[પ](?=[.,]?[\u0AE6-\u0AEF])/g, "૫")
+        .replace(/(?<=[\u0AE6-\u0AEF][.,]?)[ર]/g, "૨")
+        .replace(/[ર](?=[.,]?[\u0AE6-\u0AEF])/g, "૨");
+    }
     out = out
-      .replace(/(?<=[\u0AE6-\u0AEF][.,]?)[પ]/g, "૫")
-      .replace(/[પ](?=[.,]?[\u0AE6-\u0AEF])/g, "૫")
-      .replace(/(?<=[\u0AE6-\u0AEF][.,]?)[ર]/g, "૨")
-      .replace(/[ર](?=[.,]?[\u0AE6-\u0AEF])/g, "૨");
+      .replace(/(^|\s)ર(?=[%\/])/g, "$1૨")
+      .replace(/(^|\s)પ(?=[%\/])/g, "$1૫")
+      .replace(/(?<=[\u0AE6-\u0AEF]\/)[પર]+/g, (m) => m.replace(/પ/g, "૫").replace(/ર/g, "૨"))
+      .replace(/(^|[\s\/(])(?:રપ|રર|પપ)(?=$|[\s.,)/-])/g, (m, pfx) =>
+        pfx + m.slice(pfx.length).replace(/પ/g, "૫").replace(/ર/g, "૨")
+      )
+      .replace(/(ઉ\.આ\.વ\.\s*)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
+      .replace(/([\u0AE6-\u0AEF]\/)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
+      .replace(/(^|[.\n]\s*)ર\.(?=\s)/g, "$1૨.")
+      .replace(/(^|[.\n]\s*)પ\.(?=\s)/g, "$1૫.")
+      .replace(/([-\u2013])ર(?=\s|$|[.,)])/g, "$1૨")
+      .replace(/([-\u2013])પ(?=\s|$|[.,)])/g, "$1૫");
   }
-  out = out
-    .replace(/(^|\s)ર(?=[%\/])/g, "$1૨")
-    .replace(/(^|\s)પ(?=[%\/])/g, "$1૫")
-    .replace(/(?<=[\u0AE6-\u0AEF]\/)[પર]+/g, (m) => m.replace(/પ/g, "૫").replace(/ર/g, "૨"))
-    .replace(/(^|[\s\/(])(?:રપ|રર|પપ)(?=$|[\s.,)/-])/g, (m, pfx) =>
-      pfx + m.slice(pfx.length).replace(/પ/g, "૫").replace(/ર/g, "૨")
-    )
-    .replace(/(ઉ\.આ\.વ\.\s*)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
-    .replace(/([\u0AE6-\u0AEF]\/)([પર\u0AE6-\u0AEF]+)/g, (_, pfx, num) => pfx + num.replace(/પ/g, "૫").replace(/ર/g, "૨"))
-    .replace(/(^|[.\n]\s*)ર\.(?=\s)/g, "$1૨.")
-    .replace(/(^|[.\n]\s*)પ\.(?=\s)/g, "$1૫.")
-    .replace(/([-\u2013])ર(?=\s|$|[.,)])/g, "$1૨")
-    .replace(/([-\u2013])પ(?=\s|$|[.,)])/g, "$1૫");
 
   // Collapse visual double single-quote '' into "
   out = out.replace(/''/g, '"');
@@ -299,12 +986,34 @@ export function convertTerafontToUnicode(text, variant = "chandan") {
   return out.normalize("NFC");
 }
 
+/**
+ * Convert legacy non-Unicode Gujarati font text (Terafont, KAP, GujratiLys, Sulekh, Akruti) to Unicode Gujarati.
+ */
+export function convertLegacyGujaratiToUnicode(text, profile = "terafont_chandan") {
+  if (!text) return "";
+  const prof = LEGACY_FONT_PROFILES[normalizeLegacyProfile(profile)];
+  const map = prof.map;
+  let out = "";
+  for (const ch of text) {
+    out += Object.prototype.hasOwnProperty.call(map, ch) ? map[ch] : ch;
+  }
+  return finalizeLegacyGujarati(out, prof.convertVisualDigits);
+}
+
+/**
+ * Convert legacy Terafont (Chandan / Varun) ASCII/Windows-1252 text to Unicode Gujarati.
+ */
+export function convertTerafontToUnicode(text, variant = "chandan") {
+  return convertLegacyGujaratiToUnicode(text, normalizeLegacyProfile(variant));
+}
+
 export function convertTerafontChandanToUnicode(text) {
-  return convertTerafontToUnicode(text, "chandan");
+  return convertLegacyGujaratiToUnicode(text, "terafont_chandan");
 }
 
 function isLikelyTerafontToken(token) {
   if (!token || /[\u0A80-\u0AFF]/.test(token)) return false;
+  if (/[\u00A1-\u00FF\u0152-\u02DC\u2013-\u203A]/.test(token)) return true;
   // Pure clean English words (all lowercase/TitleCase with vowels and no weird symbols/digits inside)
   if (/^[A-Za-z]+$/.test(token) && token.length >= 2) {
     const hasWeirdCaps = /[a-z][A-Z]/.test(token) || (token === token.toUpperCase() && token.length >= 3 && !/^(PDF|DOCX|NOC|TDS|RTGS|NEFT|UPI|PAN|GST|FSI|BU|NA|TP|FP)$/.test(token));
@@ -319,19 +1028,20 @@ function convertMixedLineFromTerafont(line, convertAllNonGuj, variant = "chandan
   if (!line) return "";
   if (convertAllNonGuj) {
     // Convert contiguous non-Gujarati chunks so existing Unicode Gujarati stays untouched
-    return line.replace(/[^\u0A80-\u0AFF]+/g, (chunk) => convertTerafontToUnicode(chunk, variant));
+    return line.replace(/[^\u0A80-\u0AFF]+/g, (chunk) => convertLegacyGujaratiToUnicode(chunk, variant));
   }
   return line
     .split(/(\s+)/)
     .map((part) => {
       if (!part || /^\s+$/.test(part) || /[\u0A80-\u0AFF]/.test(part)) return part;
-      return isLikelyTerafontToken(part) ? convertTerafontToUnicode(part, variant) : part;
+      return isLikelyTerafontToken(part) ? convertLegacyGujaratiToUnicode(part, variant) : part;
     })
     .join("");
 }
 
 const UNICODE_GUJ_FONT_MARKERS = [
   "shruti", "nirmala", "noto", "kohinoor", "lohit", "mangal",
+  "shree_guj_otf", "shree-guj-otf",
   "gujaratisangam", "hindvadodara", "anekgujarati", "baloo", "mukta",
 ];
 
@@ -650,8 +1360,16 @@ export function analyzeFontHealth(filename, fileType, totalPages, rawText, fonts
   }
 
   const lowerFonts = fonts.join(" ").toLowerCase();
-  const hasLegacyMarker = LEGACY_FONT_MARKERS.some((m) => lowerFonts.includes(m));
   const hasUnicodeGujMarker = UNICODE_GUJ_FONT_MARKERS.some((m) => lowerFonts.includes(m));
+  const hasLegacyMarker = LEGACY_FONT_MARKERS.some((m) => {
+    if (m === "shree" && (lowerFonts.includes("shree_guj_otf") || lowerFonts.includes("shree-guj-otf"))) {
+      return fonts.some((f) => {
+        const fl = f.toLowerCase();
+        return fl.includes("shree") && !fl.includes("otf");
+      });
+    }
+    return lowerFonts.includes(m);
+  });
   const fontHint = fonts.length ? ` Detected fonts: ${fonts.slice(0, 6).join(", ")}.` : "";
 
   if (corruptChars >= 5 || (totalChars > 0 && corruptChars / totalChars > 0.015)) {
@@ -750,6 +1468,10 @@ function isFontBucketTerafont(bucketText) {
   const gujCount = (compact.match(/[\u0A80-\u0AFF]/g) || []).length;
   if (gujCount / compact.length >= 0.08) return false;
 
+  // Sulekh / Akruti / extended legacy glyphs heavily use Latin-1 Supplement (0xA1..0xFF) & CP1252 chars
+  const extCount = (compact.match(/[\u00A1-\u00FF\u0152-\u02DC\u2018-\u203A]/g) || []).length;
+  if (extCount >= 2 && extCount / compact.length >= 0.05) return true;
+
   // Split on whitespace and slashes to inspect real words vs RERA/PAN/ID paths
   const tokens = bucketText.trim().split(/[\s/]+/).filter(Boolean);
   let terafontHits = 0;
@@ -770,6 +1492,20 @@ function isFontBucketTerafont(bucketText) {
   }
   if (checked === 0) return false;
   return terafontHits >= 2 && terafontHits / checked >= 0.35;
+}
+
+function inferBucketLegacyProfile(bucketText, defaultProfile) {
+  if (!bucketText) return defaultProfile || "terafont_chandan";
+  // Sulekh encodes consonants heavily in 0xBB..0xDF and matras in 0xE1..0xEE
+  const sulekhChars = (bucketText.match(/[\u00BB-\u00DF][\u00E1-\u00EE]/g) || []).length;
+  if (sulekhChars >= 2) {
+    return defaultProfile === "sulekh_kk" ? "sulekh_kk" : "sulekh_cc";
+  }
+  // Akruti encodes aa-matra as 0xC9 (É) repeatedly after ASCII/extended consonants
+  const akrutiAa = (bucketText.match(/\u00C9/g) || []).length;
+  const akrutiMatras = (bucketText.match(/[\u00CA-\u00ED]/g) || []).length;
+  if (akrutiAa >= 3 && akrutiMatras >= 2 && defaultProfile === "akruti") return "akruti";
+  return defaultProfile || "terafont_chandan";
 }
 
 /**
@@ -970,20 +1706,20 @@ export async function extractPdfBlocks(
   const repeatThreshold = totalPages >= 3 ? Math.max(3, Math.floor(totalPages * 0.35)) : 9999;
   const preFontReport = analyzeFontHealth(filename, "pdf", totalPages, allRawParts.join("\n"), fonts);
 
-  // Classify each PDF font bucket cleanly (separates TERAFONT-VARUN from Calibri/Arishnaweb)
+  // Classify each PDF font bucket cleanly (separates legacy Gujarati fonts from Calibri/Arial)
   const lowerFonts = Array.from(fonts).join(" ").toLowerCase();
-  const hasTerafontName =
-    lowerFonts.includes("terafont") || lowerFonts.includes("chandan") || lowerFonts.includes("varun");
-  const terafontVariant = lowerFonts.includes("varun") && !lowerFonts.includes("chandan") ? "varun" : "chandan";
+  const detectedProfile = detectLegacyFontProfile(lowerFonts);
+  const hasTerafontName = detectedProfile !== null;
+  const terafontVariant = detectedProfile || "terafont_chandan";
   const shouldConvertTerafont =
     terafontMode === "force" ||
     (terafontMode === "auto" && (hasTerafontName || preFontReport.status === "legacy_font_suspected"));
 
-  const terafontFontIds = new Set();
+  const terafontFontProfiles = new Map();
   if (shouldConvertTerafont) {
     for (const [fId, bText] of fontBuckets.entries()) {
       if (terafontMode === "force" || isFontBucketTerafont(bText)) {
-        terafontFontIds.add(fId);
+        terafontFontProfiles.set(fId, inferBucketLegacyProfile(bText, terafontVariant));
       }
     }
   }
@@ -1007,14 +1743,13 @@ export async function extractPdfBlocks(
 
   const convertItemSegments = (segments, rawText) => {
     if (!shouldConvertTerafont) return rawText;
-    if (terafontFontIds.size > 0) {
+    if (terafontFontProfiles.size > 0) {
       return normalizeText(
         segments
-          .map((seg) =>
-            terafontFontIds.has(seg.fontId)
-              ? convertTerafontToUnicode(seg.text, terafontVariant)
-              : seg.text
-          )
+          .map((seg) => {
+            const prof = terafontFontProfiles.get(seg.fontId);
+            return prof ? convertLegacyGujaratiToUnicode(seg.text, prof) : seg.text;
+          })
           .join("")
       );
     }
@@ -1095,7 +1830,8 @@ export async function extractPdfBlocks(
     const postText = convertedParts.join("\n");
     const postGuj = (postText.match(/[\u0A80-\u0AFF]/g) || []).length;
     if (postGuj >= 20) {
-      const label = terafontVariant === "varun" ? "Terafont Varun" : "Terafont Chandan";
+      const profInfo = LEGACY_FONT_PROFILES[normalizeLegacyProfile(terafontVariant)];
+      const label = profInfo ? profInfo.label : "Legacy Gujarati";
       fontReport = {
         ...preFontReport,
         gujarati_chars: postGuj,
@@ -1111,7 +1847,7 @@ export async function extractPdfBlocks(
       pdfDoc,
       pdfjsLib,
       shouldConvertTerafont,
-      terafontFontIds,
+      terafontFontProfiles,
       convertAllNonGuj,
       terafontVariant,
     },
@@ -1130,19 +1866,20 @@ function decodeXmlEntities(str) {
 function extractParagraphTextFromXmlFragment(
   xmlFrag,
   forceTerafont = false,
-  docHasTerafont = false,
-  terafontVariant = "chandan"
+  docLegacyProfile = null
 ) {
   const pieces = [];
   const runRe = /<w:r\b[^>]*>([\s\S]*?)<\/w:r>/g;
   let rm;
   while ((rm = runRe.exec(xmlFrag)) !== null) {
     const runXml = rm[1];
-    const isVarunRun = /varun/i.test(runXml);
+    const runProfile = detectLegacyFontProfile(runXml);
     const isTeraRun =
       forceTerafont ||
-      /terafont|chandan|varun/i.test(runXml) ||
-      (docHasTerafont && !/times|calibri|arial|shruti|nirmala/i.test(runXml) && !/<w:rFonts\b/.test(runXml));
+      runProfile !== null ||
+      (docLegacyProfile !== null &&
+        !/times|calibri|arial|shruti|nirmala/i.test(runXml) &&
+        !/<w:rFonts\b/.test(runXml));
 
     const withBreaks = runXml
       .replace(/<w:br\b[^>]*\/>/g, "\n")
@@ -1156,7 +1893,7 @@ function extractParagraphTextFromXmlFragment(
     if (runText) {
       pieces.push(
         isTeraRun
-          ? convertTerafontToUnicode(runText, isVarunRun ? "varun" : terafontVariant)
+          ? convertLegacyGujaratiToUnicode(runText, runProfile || docLegacyProfile || "terafont_chandan")
           : runText
       );
     }
@@ -1177,9 +1914,7 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib, terafon
   const xmlText = await docFile.async("string");
   const stylesXml = (await zip.file("word/styles.xml")?.async("string")) || "";
   const combinedXml = xmlText + "\n" + stylesXml;
-  const docHasTerafont =
-    terafontMode !== "off" && /terafont|chandan|varun/i.test(combinedXml);
-  const terafontVariant = /varun/i.test(combinedXml) && !/chandan/i.test(combinedXml) ? "varun" : "chandan";
+  const docLegacyProfile = terafontMode !== "off" ? detectLegacyFontProfile(combinedXml) : null;
   const forceTerafont = terafontMode === "force";
 
   const blocks = [];
@@ -1202,7 +1937,7 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib, terafon
       const hasRendered = /<w:lastRenderedPageBreak\b/.test(frag);
       const hasExplicit = /<w:br\b[^>]*w:type=["']page["']/.test(frag);
       const hasBreakBefore = /<w:pageBreakBefore\b(?![^>]*w:val=["'](?:false|0)["'])/.test(frag);
-      const txt = extractParagraphTextFromXmlFragment(frag, forceTerafont, docHasTerafont, terafontVariant);
+      const txt = extractParagraphTextFromXmlFragment(frag, forceTerafont, docLegacyProfile);
 
       if (useRenderedBreaks) {
         if (hasRendered || (hasBreakBefore && !sawManualBreakInEmptyPara)) {
@@ -1246,7 +1981,7 @@ export async function extractDocxBlocks(arrayBuffer, filename, JSZipLib, terafon
           const pRe = /<w:p\b[^>]*>[\s\S]*?<\/w:p>/g;
           let pM;
           while ((pM = pRe.exec(tcM[1])) !== null) {
-            const pt = extractParagraphTextFromXmlFragment(pM[0], forceTerafont, docHasTerafont, terafontVariant);
+            const pt = extractParagraphTextFromXmlFragment(pM[0], forceTerafont, docLegacyProfile);
             if (pt) cellParas.push(pt);
           }
           const cellText = cellParas.join(" ").replace(/\n/g, " ").trim();
@@ -1518,14 +2253,13 @@ function convertGlyphRunsToUnicode(glyphs, pdfCtx) {
     const gEnd = i - 1;
     let conv = rawStr;
     if (pdfCtx.shouldConvertTerafont) {
-      if (pdfCtx.terafontFontIds.size > 0) {
+      if (pdfCtx.terafontFontProfiles && pdfCtx.terafontFontProfiles.size > 0) {
         conv = normalizeText(
           segs
-            .map((s) =>
-              pdfCtx.terafontFontIds.has(s.fontId)
-                ? convertTerafontToUnicode(s.text, pdfCtx.terafontVariant)
-                : s.text
-            )
+            .map((s) => {
+              const prof = pdfCtx.terafontFontProfiles.get(s.fontId);
+              return prof ? convertLegacyGujaratiToUnicode(s.text, prof) : s.text;
+            })
             .join("")
         );
       } else {

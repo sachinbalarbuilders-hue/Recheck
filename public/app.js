@@ -1075,9 +1075,18 @@ function handleZoomChange(sideKey, nextZoom) {
 });
 
 pdfSyncPagesChk.addEventListener("change", () => {
-  if (pdfSyncPagesChk.checked) {
-    captureSyncAnchor();
+  if (!pdfSyncPagesChk.checked) return;
+  if (pdfViewState.upd.isPdf && pdfViewState.orig.isPdf && pdfViewState.upd.zoom !== pdfViewState.orig.zoom) {
+    applySideZoom("upd", pdfViewState.orig.zoom);
   }
+  for (const key of ["orig", "upd"]) {
+    const st = pdfViewState[key];
+    if (!st.isPdf) continue;
+    const { scrollEl } = getSideDom(key);
+    scrollEl.scrollLeft = 0;
+    scrollSideToPage(key, 1, null, pdfViewState.sessionToken);
+  }
+  captureSyncAnchor();
 });
 
 async function openPdfModal(changeItem = null) {

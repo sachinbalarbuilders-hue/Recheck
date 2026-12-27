@@ -33,7 +33,7 @@ const pdfModal = document.getElementById("pdfModal");
 const pdfModalTitle = document.getElementById("pdfModalTitle");
 const pdfModalSub = document.getElementById("pdfModalSub");
 const pdfPrevChangeBtn = document.getElementById("pdfPrevChangeBtn");
-const pdfChangeBadge = document.getElementById("pdfChangeBadge");
+const pdfChangeSelect = document.getElementById("pdfChangeSelect");
 const pdfNextChangeBtn = document.getElementById("pdfNextChangeBtn");
 const pdfSyncPagesChk = document.getElementById("pdfSyncPagesChk");
 const pdfCloseBtn = document.getElementById("pdfCloseBtn");
@@ -289,6 +289,11 @@ form.addEventListener("submit", async (e) => {
     lastReport = data;
     renderReport(data);
     statusText.textContent = `Done in ${data.elapsed_ms} ms (processed locally in browser)`;
+
+    if (pdfViewState.orig.isPdf || pdfViewState.upd.isPdf) {
+      const firstChange = (data.rows || []).find((r) => r.category !== "identical") || null;
+      await openPdfModal(firstChange);
+    }
   } catch (err) {
     showError(`Could not process document: ${err.message}`);
     statusText.textContent = "Processed in your browser — files never leave your device and are never stored.";
@@ -738,14 +743,26 @@ function applyAllPdfChangeMarkers(sideKey, activeRowId) {
 function updateChangeNavUi(row) {
   const changedRows = (lastReport?.rows || []).filter((r) => r.category !== "identical");
   const total = changedRows.length;
-  pdfPrevChangeBtn.disabled = total === 0;
-  pdfNextChangeBtn.disabled = total === 0;
+  pdfPrevChangeBtn.disabled = total <= 1;
+  pdfNextChangeBtn.disabled = total <= 1;
+  pdfChangeSelect.disabled = total === 0;
+
   if (total === 0) {
-    pdfChangeBadge.textContent = "0 changes";
+    pdfChangeSelect.innerHTML = '<option value="">0 changes (100% match)</option>';
     return;
   }
-  const idx = row ? changedRows.findIndex((r) => r.row_id === row.row_id) : -1;
-  pdfChangeBadge.textContent = idx >= 0 ? `Change ${idx + 1} / ${total}` : `${total} changes`;
+
+  pdfChangeSelect.innerHTML = changedRows
+    .map((r, i) => {
+      const label = CATEGORY_META[r.category]?.label || r.category;
+      const pText = r.master_page === r.draft_page ? `p.${r.draft_page}` : `p.${r.master_page}→${r.draft_page}`;
+      return `<option value="${r.row_id}">Change ${i + 1}/${total} (${escapeHtml(pText)} · ${escapeHtml(label)})</option>`;
+    })
+    .join("");
+
+  if (row) {
+    pdfChangeSelect.value = String(row.row_id);
+  }
 }
 
 function selectActiveClauseInModal(row, token = pdfViewState.sessionToken, shouldScroll = true) {
@@ -924,6 +941,12 @@ function stepChangedClause(delta) {
 
 pdfPrevChangeBtn.addEventListener("click", () => stepChangedClause(-1));
 pdfNextChangeBtn.addEventListener("click", () => stepChangedClause(1));
+pdfChangeSelect.addEventListener("change", () => {
+  if (!lastReport) return;
+  const rowId = parseInt(pdfChangeSelect.value, 10);
+  const row = (lastReport.rows || []).find((r) => r.row_id === rowId);
+  if (row) selectActiveClauseInModal(row, pdfViewState.sessionToken, true);
+});
 
 [pdfOrigPages, pdfUpdPages].forEach((container) => {
   container.addEventListener("click", (e) => {
@@ -949,7 +972,10 @@ function closePdfModal() {
   document.body.style.overflow = "";
 }
 
-visualCompareBtn.addEventListener("click", () => openPdfModal(null));
+visualCompareBtn.addEventListener("click", () => {
+  const firstChange = (lastReport?.rows || []).find((r) => r.category !== "identical") || null;
+  openPdfModal(firstChange);
+});
 pdfCloseBtn.addEventListener("click", closePdfModal);
 pdfModal.addEventListener("click", (e) => {
   if (e.target === pdfModal) closePdfModal();

@@ -37,9 +37,6 @@ const pdfChangeBadge = document.getElementById("pdfChangeBadge");
 const pdfNextChangeBtn = document.getElementById("pdfNextChangeBtn");
 const pdfSyncPagesChk = document.getElementById("pdfSyncPagesChk");
 const pdfCloseBtn = document.getElementById("pdfCloseBtn");
-const pdfClauseStrip = document.getElementById("pdfClauseStrip");
-const pdfClauseOrigHtml = document.getElementById("pdfClauseOrigHtml");
-const pdfClauseUpdHtml = document.getElementById("pdfClauseUpdHtml");
 const pdfModalStatus = document.getElementById("pdfModalStatus");
 
 const pdfOrigPageInput = document.getElementById("pdfOrigPageInput");
@@ -758,13 +755,9 @@ function selectActiveClauseInModal(row, token = pdfViewState.sessionToken, shoul
   if (row) {
     pdfModalTitle.textContent = `Visual PDF Comparison — Clause #${row.row_id}`;
     pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page}`;
-    pdfClauseOrigHtml.innerHTML = row.master_html;
-    pdfClauseUpdHtml.innerHTML = row.draft_html;
-    pdfClauseStrip.style.display = "grid";
   } else {
     pdfModalTitle.textContent = "Visual PDF Comparison";
     pdfModalSub.textContent = "All differences highlighted in red (Original) and green (Updated)";
-    pdfClauseStrip.style.display = "none";
   }
 
   const activeId = row ? row.row_id : null;
@@ -885,13 +878,9 @@ async function openPdfModal(row = null) {
   if (row) {
     pdfModalTitle.textContent = `Visual PDF Comparison — Clause #${row.row_id}`;
     pdfModalSub.textContent = `Orig p.${row.master_page} → Upd p.${row.draft_page}`;
-    pdfClauseOrigHtml.innerHTML = row.master_html;
-    pdfClauseUpdHtml.innerHTML = row.draft_html;
-    pdfClauseStrip.style.display = "grid";
   } else {
     pdfModalTitle.textContent = "Visual PDF Comparison";
     pdfModalSub.textContent = "All differences highlighted in red (Original) and green (Updated)";
-    pdfClauseStrip.style.display = "none";
   }
 
   pdfModal.style.display = "flex";

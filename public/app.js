@@ -1044,11 +1044,21 @@ function applySideZoom(sideKey, nextZoom) {
   }
 }
 
+function handleZoomChange(sideKey, nextZoom) {
+  applySideZoom(sideKey, nextZoom);
+  if (pdfSyncPagesChk.checked) {
+    const otherKey = sideKey === "orig" ? "upd" : "orig";
+    if (pdfViewState[otherKey].isPdf) {
+      applySideZoom(otherKey, nextZoom);
+    }
+  }
+}
+
 ["orig", "upd"].forEach((sideKey) => {
   const { selectEl, outBtn, inBtn } = getSideZoomDom(sideKey);
-  selectEl.addEventListener("change", () => applySideZoom(sideKey, parseFloat(selectEl.value)));
-  outBtn.addEventListener("click", () => applySideZoom(sideKey, pdfViewState[sideKey].zoom - 0.25));
-  inBtn.addEventListener("click", () => applySideZoom(sideKey, pdfViewState[sideKey].zoom + 0.25));
+  selectEl.addEventListener("change", () => handleZoomChange(sideKey, parseFloat(selectEl.value)));
+  outBtn.addEventListener("click", () => handleZoomChange(sideKey, pdfViewState[sideKey].zoom - 0.25));
+  inBtn.addEventListener("click", () => handleZoomChange(sideKey, pdfViewState[sideKey].zoom + 0.25));
 });
 
 pdfSyncPagesChk.addEventListener("change", () => {

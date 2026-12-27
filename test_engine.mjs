@@ -316,4 +316,24 @@ const abbrRes = await extractPdfBlocks(abbrWrapPdf, "abbr.pdf", pdfjsLib, true, 
 assert.equal(abbrRes.blocks.length, 1);
 assert.match(abbrRes.blocks[0].text, /Dist\. Valsad .* admeasuring 167\.32 sq\.mt\. .* M\.C\.L\.R\. \+ 2%/);
 
+// 9d. Isolated blank-gap date fill-in line stays prose (not split with |) & pure insert backfills opposite anchor
+const blankDateOrig = makePlacedPdf([
+  { x: 72, y: 740, text: "DEED OF RECTIFICATION" },
+  { x: 72, y: 700, text: "Samvat 2083" }, { x: 200, y: 700, text: "weekday" }, { x: 320, y: 700, text: "date   /12/2026" },
+  { x: 72, y: 682, text: "English calendar day." },
+  { x: 72, y: 645, text: "Executed between Setu Developers and purchaser." },
+]);
+const blankDateUpd = makePlacedPdf([
+  { x: 72, y: 740, text: "DEED OF RECTIFICATION" },
+  { x: 72, y: 700, text: "Samvat 2083 Magsar Sud 9 Friday date 18/12/2026" },
+  { x: 72, y: 682, text: "English calendar day." },
+  { x: 72, y: 645, text: "Added extra recital paragraph before execution." },
+  { x: 72, y: 615, text: "Executed between Setu Developers and purchaser." },
+]);
+const blankRep = await compareDocuments(blankDateOrig, "bd1.pdf", blankDateUpd, "bd2.pdf", libs);
+assert.equal(blankRep.rows[1].status, "modified");
+assert.ok(!blankRep.rows[1].master_text.includes("|"));
+const insItem = blankRep.change_report.find((c) => c.kind === "insert" && c.new_text.includes("Added extra"));
+assert.ok(insItem && Array.isArray(insItem.master_anchor_rects) && insItem.master_anchor_rects.length > 0);
+
 console.log("ALL PURE-BROWSER ENGINE TESTS PASSED!");

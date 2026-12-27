@@ -1513,60 +1513,82 @@ function inferBucketLegacyProfile(bucketText, defaultProfile) {
   return defaultProfile || "terafont_chandan";
 }
 
+function joinSpansAsSingleCell(spans) {
+  const c = {
+    rawText: spans[0].str,
+    segments: [{ fontId: spans[0].fontId, text: spans[0].str }],
+    x0: spans[0].x,
+    endX: spans[0].x + spans[0].width,
+    topY: spans[0].topY,
+    bottomY: spans[0].bottomY,
+    baselineY: spans[0].baselineY,
+    fontSize: spans[0].fontSize,
+    rawSpans: [...spans],
+  };
+  for (let k = 1; k < spans.length; k++) {
+    const sp = spans[k];
+    const gap = sp.x - c.endX;
+    const lastSeg = c.segments[c.segments.length - 1];
+    const fontChanged = Boolean(lastSeg && lastSeg.fontId !== sp.fontId);
+    const needSpace =
+      (gap > Math.max(1.3, c.fontSize * 0.13) || (fontChanged && gap > -1.5)) &&
+      !c.rawText.endsWith(" ") &&
+      !sp.str.startsWith(" ");
+    const prefix = needSpace ? " " : "";
+    c.rawText += prefix + sp.str;
+    if (lastSeg && lastSeg.fontId === sp.fontId) lastSeg.text += prefix + sp.str;
+    else c.segments.push({ fontId: sp.fontId, text: prefix + sp.str });
+    c.endX = Math.max(c.endX, sp.x + sp.width);
+    c.topY = Math.min(c.topY, sp.topY);
+    c.bottomY = Math.max(c.bottomY, sp.bottomY);
+  }
+  return c;
+}
+
 function splitRawLineIntoCells(rawSpans) {
-  const cells = [];
+  const groups = [];
   for (const sp of rawSpans) {
-    const curCell = cells[cells.length - 1];
-    if (!curCell) {
-      cells.push({
-        rawText: sp.str,
-        segments: [{ fontId: sp.fontId, text: sp.str }],
-        x0: sp.x,
-        endX: sp.x + sp.width,
-        topY: sp.topY,
-        bottomY: sp.bottomY,
-        baselineY: sp.baselineY,
-        fontSize: sp.fontSize,
-        rawSpans: [sp],
-      });
+    const curGrp = groups[groups.length - 1];
+    if (!curGrp) {
+      groups.push([sp]);
       continue;
     }
-    const gap = sp.x - curCell.endX;
-    const minFs = Math.min(curCell.fontSize, sp.fontSize);
-    const colGapThreshold = Math.max(20, minFs * 2.5);
+    const prevEnd = curGrp.reduce((mx, s) => Math.max(mx, s.x + s.width), -Infinity);
+    const curFs = curGrp[0].fontSize;
+    const gap = sp.x - prevEnd;
+    const colGapThreshold = Math.max(20, Math.min(curFs, sp.fontSize) * 2.5);
     if (gap > colGapThreshold) {
-      cells.push({
-        rawText: sp.str,
-        segments: [{ fontId: sp.fontId, text: sp.str }],
-        x0: sp.x,
-        endX: sp.x + sp.width,
-        topY: sp.topY,
-        bottomY: sp.bottomY,
-        baselineY: sp.baselineY,
-        fontSize: sp.fontSize,
-        rawSpans: [sp],
-      });
+      groups.push([sp]);
     } else {
-      const lastSeg = curCell.segments[curCell.segments.length - 1];
-      const fontChanged = Boolean(lastSeg && lastSeg.fontId !== sp.fontId);
-      const needSpace =
-        (gap > Math.max(1.3, curCell.fontSize * 0.13) || (fontChanged && gap > -1.5)) &&
-        !curCell.rawText.endsWith(" ") &&
-        !sp.str.startsWith(" ");
-      const prefix = needSpace ? " " : "";
-      curCell.rawText += prefix + sp.str;
-      if (lastSeg && lastSeg.fontId === sp.fontId) {
-        lastSeg.text += prefix + sp.str;
-      } else {
-        curCell.segments.push({ fontId: sp.fontId, text: prefix + sp.str });
-      }
-      curCell.endX = Math.max(curCell.endX, sp.x + sp.width);
-      curCell.topY = Math.min(curCell.topY, sp.topY);
-      curCell.bottomY = Math.max(curCell.bottomY, sp.bottomY);
-      curCell.rawSpans.push(sp);
+      curGrp.push(sp);
     }
   }
-  return cells;
+  return groups.map(joinSpansAsSingleCell);
+}
+
+function confirmMultiRowTables(lines) {
+  const confirmed = new Array(lines.length).fill(false);
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].cells.length < 2) continue;
+    for (let j = i + 1; j < Math.min(lines.length, i + 5); j++) {
+      if (lines[j].cells.length < 2) continue;
+      if (lines[j].topY - lines[i].bottomY > Math.max(lines[i].fontSize, lines[j].fontSize) * 6.5) break;
+      const sharesCol = lines[i].cells.some(
+        (ci, idxI) =>
+          idxI >= 1 &&
+          lines[j].cells.some((cj, idxJ) => idxJ >= 1 && Math.abs(ci.x0 - cj.x0) <= 32)
+      );
+      if (sharesCol) {
+        confirmed[i] = true;
+        confirmed[j] = true;
+      }
+    }
+  }
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].cells.length >= 2 && !confirmed[i]) {
+      lines[i].cells = [joinSpansAsSingleCell(lines[i].cells.flatMap((c) => c.rawSpans))];
+    }
+  }
 }
 
 function splitTableHeadersByColumns(lines) {
@@ -1574,10 +1596,10 @@ function splitTableHeadersByColumns(lines) {
     const hdr = lines[i];
     const row = lines[i + 1];
     if (hdr.cells.length !== 1 || row.cells.length < 2) continue;
-    const vGap = hdr.cells[0].fontSize ? row.topY - hdr.bottomY : 999;
+    const vGap = row.topY - hdr.bottomY;
     if (vGap < -4 || vGap > Math.max(24, hdr.fontSize * 2.2)) continue;
 
-    // Collect table column left boundaries from the consecutive multi-cell rows below
+    // Collect table column left boundaries from the confirmed multi-cell row below
     const colStarts = row.cells.map((c) => c.x0);
     const hdrSpans = hdr.cells[0].rawSpans;
     if (hdrSpans.length < 2) continue;
@@ -1596,38 +1618,7 @@ function splitTableHeadersByColumns(lines) {
       }
     }
     if (newGroups.length >= 2) {
-      hdr.cells = newGroups.map((grp) => {
-        // Force gap-based join inside each header cell without re-splitting
-        const c = {
-          rawText: grp[0].str,
-          segments: [{ fontId: grp[0].fontId, text: grp[0].str }],
-          x0: grp[0].x,
-          endX: grp[0].x + grp[0].width,
-          topY: grp[0].topY,
-          bottomY: grp[0].bottomY,
-          baselineY: grp[0].baselineY,
-          fontSize: grp[0].fontSize,
-          rawSpans: grp,
-        };
-        for (let k = 1; k < grp.length; k++) {
-          const sp = grp[k];
-          const gap = sp.x - c.endX;
-          const lastSeg = c.segments[c.segments.length - 1];
-          const fontChanged = Boolean(lastSeg && lastSeg.fontId !== sp.fontId);
-          const needSpace =
-            (gap > Math.max(1.3, c.fontSize * 0.13) || (fontChanged && gap > -1.5)) &&
-            !c.rawText.endsWith(" ") &&
-            !sp.str.startsWith(" ");
-          const prefix = needSpace ? " " : "";
-          c.rawText += prefix + sp.str;
-          if (lastSeg && lastSeg.fontId === sp.fontId) lastSeg.text += prefix + sp.str;
-          else c.segments.push({ fontId: sp.fontId, text: prefix + sp.str });
-          c.endX = Math.max(c.endX, sp.x + sp.width);
-          c.topY = Math.min(c.topY, sp.topY);
-          c.bottomY = Math.max(c.bottomY, sp.bottomY);
-        }
-        return c;
-      });
+      hdr.cells = newGroups.map(joinSpansAsSingleCell);
     }
   }
 }
@@ -1771,6 +1762,7 @@ export async function extractPdfBlocks(
       };
     });
 
+    confirmMultiRowTables(lines);
     splitTableHeadersByColumns(lines);
     rawPageLines.push(lines);
   }
@@ -3176,6 +3168,35 @@ export async function compareDocuments(
             });
           }
         }
+      }
+    }
+  }
+
+  // Backfill missing opposite-side scroll anchors on pure additions/deletions from nearest aligned row
+  const findNearestAnchor = (rowIdx, key) => {
+    for (let dist = 1; dist < rows.length; dist++) {
+      for (const idx of [rowIdx - dist, rowIdx + dist]) {
+        if (idx < 0 || idx >= rows.length) continue;
+        const rList = rows[idx][key];
+        if (Array.isArray(rList) && rList.length > 0) return rList;
+      }
+    }
+    return null;
+  };
+  for (const c of changeReport) {
+    const rIdx = c.row_id - 1;
+    if (!c.master_anchor_rects?.length) {
+      const mAnc = findNearestAnchor(rIdx, "master_rects");
+      if (mAnc) {
+        c.master_anchor_rects = [{ ...mAnc[0], h: Math.min(mAnc[0].h, 0.025) }];
+        if (!c.master_page) c.master_page = String(mAnc[0].page);
+      }
+    }
+    if (!c.draft_anchor_rects?.length) {
+      const dAnc = findNearestAnchor(rIdx, "draft_rects");
+      if (dAnc) {
+        c.draft_anchor_rects = [{ ...dAnc[0], h: Math.min(dAnc[0].h, 0.025) }];
+        if (!c.draft_page) c.draft_page = String(dAnc[0].page);
       }
     }
   }

@@ -152,11 +152,6 @@
           <span id="pdfModalSub" class="pdf-modal-sub">Rendered directly from embedded PDF fonts</span>
         </div>
         <div class="pdf-modal-controls">
-          <div class="pdf-zoom-group">
-            <button type="button" id="pdfZoomOutBtn" class="btn btn-sm" aria-label="Zoom out">&minus;</button>
-            <button type="button" id="pdfZoomResetBtn" class="btn btn-sm pdf-zoom-val" title="Reset zoom to 100%">100%</button>
-            <button type="button" id="pdfZoomInBtn" class="btn btn-sm" aria-label="Zoom in">+</button>
-          </div>
           <label class="chk pdf-sync-chk">
             <input type="checkbox" id="pdfSyncPagesChk" checked>
             <span>Sync scroll</span>
@@ -180,6 +175,19 @@
             <div id="pdfOrigPages" class="pdf-pages-list"></div>
             <div id="pdfOrigMsg" class="pdf-pane-msg" style="display:none;"></div>
           </div>
+          <div id="pdfOrigZoomBar" class="pdf-pane-zoom">
+            <select id="pdfOrigZoomSelect" class="pdf-pane-zoom-select" aria-label="Original zoom">
+              <option value="0.75">75%</option>
+              <option value="1" selected>100%</option>
+              <option value="1.25">125%</option>
+              <option value="1.5">150%</option>
+              <option value="2">200%</option>
+              <option value="2.5">250%</option>
+            </select>
+            <button type="button" id="pdfOrigZoomOut" class="pdf-pane-zoom-btn" aria-label="Zoom out original">&minus;</button>
+            <button type="button" id="pdfOrigZoomIn" class="pdf-pane-zoom-btn" aria-label="Zoom in original">+</button>
+            <span id="pdfOrigFileLabel" class="pdf-pane-zoom-file"></span>
+          </div>
         </div>
 
         <div class="pdf-pane">
@@ -192,6 +200,19 @@
           <div id="pdfUpdScroll" class="pdf-canvas-scroll">
             <div id="pdfUpdPages" class="pdf-pages-list"></div>
             <div id="pdfUpdMsg" class="pdf-pane-msg" style="display:none;"></div>
+          </div>
+          <div id="pdfUpdZoomBar" class="pdf-pane-zoom">
+            <select id="pdfUpdZoomSelect" class="pdf-pane-zoom-select" aria-label="Updated zoom">
+              <option value="0.75">75%</option>
+              <option value="1" selected>100%</option>
+              <option value="1.25">125%</option>
+              <option value="1.5">150%</option>
+              <option value="2">200%</option>
+              <option value="2.5">250%</option>
+            </select>
+            <button type="button" id="pdfUpdZoomOut" class="pdf-pane-zoom-btn" aria-label="Zoom out updated">&minus;</button>
+            <button type="button" id="pdfUpdZoomIn" class="pdf-pane-zoom-btn" aria-label="Zoom in updated">+</button>
+            <span id="pdfUpdFileLabel" class="pdf-pane-zoom-file"></span>
           </div>
         </div>
 

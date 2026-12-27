@@ -724,17 +724,6 @@ ins.diff-ins {
   gap: 10px;
 }
 
-.pdf-zoom-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-}
-
-.pdf-zoom-val {
-  min-width: 52px;
-  font-weight: 600;
-}
-
 .pdf-sync-chk {
   font-size: 12.5px;
 }
@@ -885,10 +874,75 @@ ins.diff-ins {
 }
 
 .pdf-pane {
+  position: relative;
   display: flex;
   flex-direction: column;
   min-height: 0;
   background: #e5e5e5;
+}
+
+.pdf-pane-zoom {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  transform: translateX(-50%);
+  z-index: 15;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  background: #2f3237;
+  color: #ffffff;
+  border-radius: 5px;
+  box-shadow: 0 3px 12px rgba(0, 0, 0, 0.28);
+  font-size: 12px;
+  max-width: calc(100% - 24px);
+}
+
+.pdf-pane-zoom-select {
+  background: #3d4147;
+  color: #ffffff;
+  border: 1px solid #6b7280;
+  border-radius: 3px;
+  padding: 3px 6px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.pdf-pane-zoom-btn {
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1.5px solid #d1d5db;
+  background: transparent;
+  color: #ffffff;
+  font-size: 14px;
+  line-height: 1;
+  padding: 0;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.pdf-pane-zoom-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.pdf-pane-zoom-btn:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+.pdf-pane-zoom-file {
+  color: #e5e7eb;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 170px;
+  padding-left: 2px;
 }
 
 .pdf-pane-bar {
@@ -929,7 +983,7 @@ ins.diff-ins {
   position: relative;
   flex: 1;
   overflow: auto;
-  padding: 10px;
+  padding: 10px 10px 58px;
 }
 
 .pdf-pages-list {

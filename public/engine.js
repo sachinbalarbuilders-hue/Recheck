@@ -1366,7 +1366,10 @@ function visualCharWeight(ch) {
     return 0.15;
   }
   if (c === 0x0abe || c === 0x0abf || c === 0x0ac0 || c === 0x0ac9 || c === 0x0acb || c === 0x0acc) {
-    return 0.45;
+    return 0.55;
+  }
+  if (c >= 0x0ae6 && c <= 0x0aef) {
+    return 1.05;
   }
   return 1.0;
 }
@@ -1421,8 +1424,8 @@ function computeDiffWordRects(block, tokenRanges) {
       const totW = Math.max(1, ls.cum[ls.cum.length - 1]);
       const relStart = ls.cum[ovStart - ls.start] / totW;
       const relEnd = ls.cum[ovEnd - ls.start] / totW;
-      const x = Math.max(0, ls.lb.x + relStart * ls.lb.w - 0.004);
-      const x2 = Math.min(1, ls.lb.x + relEnd * ls.lb.w + 0.012);
+      const x = Math.max(0, ls.lb.x + relStart * ls.lb.w - 0.002);
+      const x2 = Math.min(1, ls.lb.x + relEnd * ls.lb.w + 0.025);
       rawRects.push({
         page: ls.lb.page,
         x: Math.round(x * 10000) / 10000,

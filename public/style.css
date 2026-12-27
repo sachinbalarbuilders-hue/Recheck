@@ -839,6 +839,7 @@ ins.diff-ins {
   position: absolute;
   inset: 0;
   pointer-events: none;
+  mix-blend-mode: multiply;
 }
 
 .pdf-hl-word {
@@ -849,17 +850,19 @@ ins.diff-ins {
 }
 
 .pdf-hl-word.is-orig {
-  border: 1.5px solid #c62828;
-  background: rgba(229, 57, 53, 0.22);
+  background: #fbeaea;
 }
 
 .pdf-hl-word.is-upd {
-  border: 1.5px solid #15803d;
-  background: rgba(22, 163, 74, 0.22);
+  background: #eaf6ec;
 }
 
-.pdf-hl-word.is-active {
-  box-shadow: 0 0 0 2px rgba(27, 54, 93, 0.45);
+.pdf-hl-word.is-orig.is-active {
+  background: #f5d2d2;
+}
+
+.pdf-hl-word.is-upd.is-active {
+  background: #d4eed9;
 }
 
 .pdf-change-nav {

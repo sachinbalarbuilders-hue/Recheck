@@ -1104,7 +1104,18 @@ export async function extractPdfBlocks(
       };
     }
   }
-  return { blocks: merged, fontReport };
+  return {
+    blocks: merged,
+    fontReport,
+    pdfContext: {
+      pdfDoc,
+      pdfjsLib,
+      shouldConvertTerafont,
+      terafontFontIds,
+      convertAllNonGuj,
+      terafontVariant,
+    },
+  };
 }
 
 function decodeXmlEntities(str) {
@@ -1463,11 +1474,332 @@ function computeDiffWordRects(block, tokenRanges) {
         y: ls.lb.y,
         w: Math.round(Math.max(0.014, x2 - x) * 10000) / 10000,
         h: ls.lb.h,
+        _lineText: ls.lb.text,
+        _subStart: ovStart - ls.start,
+        _subEnd: ovEnd - ls.start,
+        _lineY: ls.lb.y,
       });
     }
   }
 
   return rawRects.length ? rawRects : block.rects || null;
+}
+
+function mulPdfMat(A, B) {
+  return [
+    A[0] * B[0] + A[2] * B[1],
+    A[1] * B[0] + A[3] * B[1],
+    A[0] * B[2] + A[2] * B[3],
+    A[1] * B[2] + A[3] * B[3],
+    A[0] * B[4] + A[2] * B[5] + A[4],
+    A[1] * B[4] + A[3] * B[5] + A[5],
+  ];
+}
+
+function convertGlyphRunsToUnicode(glyphs, pdfCtx) {
+  const runs = [];
+  let i = 0;
+  while (i < glyphs.length) {
+    if (/^\s$/.test(glyphs[i].ch)) {
+      i++;
+      continue;
+    }
+    const gStart = i;
+    let rawStr = "";
+    const segs = [];
+    while (i < glyphs.length && !/^\s$/.test(glyphs[i].ch)) {
+      const g = glyphs[i];
+      rawStr += g.ch;
+      const lastSeg = segs[segs.length - 1];
+      if (lastSeg && lastSeg.fontId === g.fontId) lastSeg.text += g.ch;
+      else segs.push({ fontId: g.fontId, text: g.ch });
+      i++;
+    }
+    const gEnd = i - 1;
+    let conv = rawStr;
+    if (pdfCtx.shouldConvertTerafont) {
+      if (pdfCtx.terafontFontIds.size > 0) {
+        conv = normalizeText(
+          segs
+            .map((s) =>
+              pdfCtx.terafontFontIds.has(s.fontId)
+                ? convertTerafontToUnicode(s.text, pdfCtx.terafontVariant)
+                : s.text
+            )
+            .join("")
+        );
+      } else {
+        conv = normalizeText(
+          convertMixedLineFromTerafont(rawStr, pdfCtx.convertAllNonGuj, pdfCtx.terafontVariant)
+        );
+      }
+    } else {
+      conv = normalizeText(rawStr);
+    }
+    runs.push({ gStart, gEnd, rawStr, conv });
+  }
+  return runs;
+}
+
+async function extractPageGlyphLines(pdfCtx, pageNum) {
+  const { pdfDoc, pdfjsLib } = pdfCtx;
+  const OPS = pdfjsLib?.OPS;
+  if (!OPS) return [];
+
+  const page = await pdfDoc.getPage(pageNum);
+  const vp = page.getViewport({ scale: 1.0 });
+  const pWidth = vp.width || 595;
+  const pHeight = vp.height || 842;
+  const opList = await page.getOperatorList();
+
+  let ctm = [1, 0, 0, 1, 0, 0];
+  const stack = [];
+  let tm = [1, 0, 0, 1, 0, 0];
+  let tlm = [1, 0, 0, 1, 0, 0];
+  let fontId = "";
+  let fontSize = 11;
+  let charSp = 0;
+  let wordSp = 0;
+  let hScale = 1;
+  let leading = 0;
+  const glyphsOut = [];
+
+  const emitGlyphArray = (arr) => {
+    for (const g of arr || []) {
+      if (typeof g === "number") {
+        tm = mulPdfMat(tm, [1, 0, 0, 1, (-g / 1000) * fontSize * hScale, 0]);
+      } else if (g && typeof g.unicode === "string" && g.unicode.length > 0) {
+        const m0 = mulPdfMat(ctm, tm);
+        const [vx0, vy] = vp.convertToViewportPoint(m0[4], m0[5]);
+        const effSize = Math.hypot(m0[0], m0[1]) * fontSize || fontSize;
+        const adv = ((g.width || 0) / 1000 * fontSize + charSp + (g.isSpace ? wordSp : 0)) * hScale;
+        tm = mulPdfMat(tm, [1, 0, 0, 1, adv, 0]);
+        const m1 = mulPdfMat(ctm, tm);
+        const [vx1] = vp.convertToViewportPoint(m1[4], m1[5]);
+        glyphsOut.push({
+          ch: g.unicode,
+          fontId,
+          x0: Math.min(vx0, vx1) / pWidth,
+          x1: Math.max(vx0, vx1) / pWidth,
+          baselineY: vy,
+          fontSize: effSize,
+        });
+      }
+    }
+  };
+
+  for (let i = 0; i < opList.fnArray.length; i++) {
+    const fn = opList.fnArray[i];
+    const a = opList.argsArray[i];
+    if (fn === OPS.save) {
+      stack.push({ ctm: [...ctm], charSp, wordSp, hScale, leading, fontId, fontSize });
+    } else if (fn === OPS.restore) {
+      const s = stack.pop();
+      if (s) ({ ctm, charSp, wordSp, hScale, leading, fontId, fontSize } = s);
+    } else if (fn === OPS.transform) {
+      ctm = mulPdfMat(ctm, a);
+    } else if (fn === OPS.beginText) {
+      tm = [1, 0, 0, 1, 0, 0];
+      tlm = [1, 0, 0, 1, 0, 0];
+    } else if (fn === OPS.setFont) {
+      fontId = a[0] || "";
+      fontSize = a[1] || 11;
+    } else if (fn === OPS.setCharSpacing) {
+      charSp = a[0] || 0;
+    } else if (fn === OPS.setWordSpacing) {
+      wordSp = a[0] || 0;
+    } else if (fn === OPS.setHScale) {
+      hScale = (a[0] || 100) / 100;
+    } else if (fn === OPS.setLeading) {
+      leading = a[0] || 0;
+    } else if (fn === OPS.setTextMatrix) {
+      tm = [...a[0]];
+      tlm = [...a[0]];
+    } else if (fn === OPS.moveText) {
+      tlm = mulPdfMat(tlm, [1, 0, 0, 1, a[0], a[1]]);
+      tm = [...tlm];
+    } else if (fn === OPS.setLeadingMoveText) {
+      leading = -a[1];
+      tlm = mulPdfMat(tlm, [1, 0, 0, 1, a[0], a[1]]);
+      tm = [...tlm];
+    } else if (fn === OPS.nextLine) {
+      tlm = mulPdfMat(tlm, [1, 0, 0, 1, 0, -leading]);
+      tm = [...tlm];
+    } else if (fn === OPS.showText || fn === OPS.showSpacedText) {
+      emitGlyphArray(a[0]);
+    } else if (fn === OPS.nextLineShowText) {
+      tlm = mulPdfMat(tlm, [1, 0, 0, 1, 0, -leading]);
+      tm = [...tlm];
+      emitGlyphArray(a[0]);
+    } else if (fn === OPS.nextLineSetSpacingShowText) {
+      wordSp = a[0] || 0;
+      charSp = a[1] || 0;
+      tlm = mulPdfMat(tlm, [1, 0, 0, 1, 0, -leading]);
+      tm = [...tlm];
+      emitGlyphArray(a[2]);
+    }
+  }
+
+  glyphsOut.sort((g1, g2) => {
+    if (Math.abs(g1.baselineY - g2.baselineY) <= 3.5) return g1.x0 - g2.x0;
+    return g1.baselineY - g2.baselineY;
+  });
+
+  const lines = [];
+  for (const g of glyphsOut) {
+    const cur = lines[lines.length - 1];
+    if (cur && Math.abs(g.baselineY - cur.baselineY) <= Math.max(3.5, cur.fontSize * 0.4)) {
+      cur.glyphs.push(g);
+      cur.fontSize = Math.max(cur.fontSize, g.fontSize);
+    } else {
+      lines.push({ baselineY: g.baselineY, fontSize: g.fontSize, glyphs: [g] });
+    }
+  }
+
+  return lines.map((ln) => {
+    const runs = convertGlyphRunsToUnicode(ln.glyphs, pdfCtx);
+    let cursor = 0;
+    const convParts = [];
+    for (const r of runs) {
+      if (!r.conv) continue;
+      if (convParts.length) cursor += 1;
+      r.cStart = cursor;
+      r.cEnd = cursor + r.conv.length;
+      cursor = r.cEnd;
+      convParts.push(r.conv);
+    }
+    return {
+      topY: (ln.baselineY - ln.fontSize) / pHeight,
+      glyphs: ln.glyphs,
+      runs: runs.filter((r) => r.conv),
+      convText: convParts.join(" "),
+    };
+  });
+}
+
+function refineSingleRectWithGlyphLines(rect, pageLines) {
+  if (!rect || rect._subStart == null || !pageLines || !pageLines.length) return;
+  const targetSub = rect._lineText.slice(rect._subStart, rect._subEnd).trim();
+  if (!targetSub) return;
+
+  // Match visual line by closest topY among lines that contain targetSub (or closest topY)
+  let bestLine = null;
+  let bestDist = Infinity;
+  for (const gl of pageLines) {
+    if (!gl.convText) continue;
+    const dy = Math.abs(gl.topY - rect._lineY);
+    if (dy > 0.025) continue;
+    const hasSub = gl.convText.includes(targetSub);
+    const score = hasSub ? dy : dy + 0.5;
+    if (score < bestDist) {
+      bestDist = score;
+      bestLine = gl;
+    }
+  }
+  if (!bestLine || !bestLine.runs.length) return;
+
+  // Find occurrence of targetSub inside bestLine.convText closest to _subStart
+  let mStart = -1;
+  if (bestLine.convText === rect._lineText) {
+    mStart = rect._subStart;
+  } else {
+    let from = 0;
+    let bestPosDiff = Infinity;
+    while (from <= bestLine.convText.length) {
+      const idx = bestLine.convText.indexOf(targetSub, from);
+      if (idx < 0) break;
+      const diff = Math.abs(idx - rect._subStart);
+      if (diff < bestPosDiff) {
+        bestPosDiff = diff;
+        mStart = idx;
+      }
+      from = idx + 1;
+    }
+  }
+  if (mStart < 0) return;
+  const mEnd = mStart + targetSub.length;
+
+  let xMin = Infinity;
+  let xMax = -Infinity;
+  for (const run of bestLine.runs) {
+    const ovStart = Math.max(mStart, run.cStart);
+    const ovEnd = Math.min(mEnd, run.cEnd);
+    if (ovEnd <= ovStart) continue;
+
+    const g0 = bestLine.glyphs[run.gStart];
+    const g1 = bestLine.glyphs[run.gEnd];
+    if (!g0 || !g1) continue;
+
+    if (ovStart === run.cStart && ovEnd === run.cEnd) {
+      xMin = Math.min(xMin, g0.x0);
+      xMax = Math.max(xMax, g1.x1);
+    } else {
+      const runLen = Math.max(1, run.cEnd - run.cStart);
+      const runSpanX = Math.max(0, g1.x1 - g0.x0);
+      const f0 = (ovStart - run.cStart) / runLen;
+      const f1 = (ovEnd - run.cStart) / runLen;
+      xMin = Math.min(xMin, g0.x0 + f0 * runSpanX);
+      xMax = Math.max(xMax, g0.x0 + f1 * runSpanX);
+    }
+  }
+
+  if (Number.isFinite(xMin) && Number.isFinite(xMax) && xMax > xMin) {
+    const px = Math.max(0, xMin - 0.002);
+    const px2 = Math.min(1, xMax + 0.002);
+    rect.x = Math.round(px * 10000) / 10000;
+    rect.w = Math.round(Math.max(0.01, px2 - px) * 10000) / 10000;
+  }
+}
+
+function stripRectMetadata(rectList) {
+  if (!Array.isArray(rectList)) return;
+  for (const r of rectList) {
+    delete r._lineText;
+    delete r._subStart;
+    delete r._subEnd;
+    delete r._lineY;
+  }
+}
+
+async function refineAllDiffRectsWithPdfGlyphs(rows, changeReport, mPdfCtx, dPdfCtx) {
+  const collectRefs = (sideKey) => {
+    const refs = [];
+    for (const r of rows) {
+      const list = sideKey === "orig" ? r.master_diff_rects : r.draft_diff_rects;
+      if (Array.isArray(list)) refs.push(...list);
+    }
+    for (const c of changeReport) {
+      const list1 = sideKey === "orig" ? c.master_rects : c.draft_rects;
+      const list2 = sideKey === "orig" ? c.master_anchor_rects : c.draft_anchor_rects;
+      if (Array.isArray(list1)) refs.push(...list1);
+      if (Array.isArray(list2)) refs.push(...list2);
+    }
+    return refs;
+  };
+
+  for (const [sideKey, ctx] of [
+    ["orig", mPdfCtx],
+    ["upd", dPdfCtx],
+  ]) {
+    const refs = collectRefs(sideKey);
+    if (ctx && ctx.pdfDoc) {
+      const pageNums = [...new Set(refs.filter((r) => r._subStart != null).map((r) => r.page))];
+      const cache = new Map();
+      for (const pNo of pageNums) {
+        try {
+          cache.set(pNo, await extractPageGlyphLines(ctx, pNo));
+        } catch {
+          cache.set(pNo, []);
+        }
+      }
+      for (const r of refs) {
+        if (r._subStart != null) {
+          refineSingleRectWithGlyphLines(r, cache.get(r.page));
+        }
+      }
+    }
+    stripRectMetadata(refs);
+  }
 }
 
 function classifyModifiedBlock(mTokens, dTokens, changedM, changedD, similarity) {
@@ -1699,7 +2031,8 @@ export async function compareDocuments(
     deleted_clause: 0,
   };
 
-  for (const op of ops) {
+  try {
+    for (const op of ops) {
     if (op.tag === "equal") {
       for (let off = 0; off < op.i2 - op.i1; off++) {
         const mb = mBlocks[op.i1 + off];
@@ -1823,6 +2156,16 @@ export async function compareDocuments(
           }
         }
       }
+    }
+  }
+
+  await refineAllDiffRectsWithPdfGlyphs(rows, changeReport, mRes.pdfContext, dRes.pdfContext);
+  } finally {
+    if (mRes.pdfContext?.pdfDoc) {
+      try { await mRes.pdfContext.pdfDoc.destroy(); } catch {}
+    }
+    if (dRes.pdfContext?.pdfDoc) {
+      try { await dRes.pdfContext.pdfDoc.destroy(); } catch {}
     }
   }
 
